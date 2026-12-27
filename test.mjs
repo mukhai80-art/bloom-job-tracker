@@ -89,7 +89,7 @@ try {
         ["", day(0)],
       );
       assert.equal(await p.locator("aside .event").count(), 0);
-      await click("Remind me again in 1 week");
+      await click("Set another reminder");
       assert.match(await p.locator(".lead").textContent(), /followed up today/);
       await click("Set reminder");
       assert.equal((await jobs())[0].next, day(7));
@@ -186,6 +186,51 @@ try {
       await p.getByText("later.txt").waitFor();
       await click("Cancel");
       await storedIs(1);
+
+      // follow up from the interview card: before, after and once done
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("bloom-v1"));
+        delete d.jobs[0].followed;
+        localStorage.setItem("bloom-v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await nav("Interviews");
+      await click("Change follow-up for Acme");
+      assert.match(
+        await p.locator("dialog textarea").inputValue(),
+        /Hello Sarah,[^]*confirm that I will be there on .* at 2:30 PM/,
+      );
+      await click("Remove");
+      await click("Set follow-up for Acme");
+      assert.equal(await p.getByLabel("Remind me on").inputValue(), day(2));
+      await click("1 week after");
+      await click("Set reminder");
+      assert.equal((await jobs())[0].next, day(8));
+      assert.match(await card.locator(".foot").textContent(), /Follow up: /);
+      assert.equal(await p.locator(".thanks").count(), 0);
+      await click("Change follow-up for Acme");
+      await click("Remove");
+      await click("Edit details");
+      await p.fill("[name=ivDate]", day(-1));
+      await click("Save details");
+      await p.getByText("Interview saved.").waitFor();
+      await click("Set a follow-up");
+      assert.match(
+        await p.locator("dialog textarea").inputValue(),
+        /Thank you for speaking with me/,
+      );
+      await p.keyboard.press("Escape");
+      await p.locator(".thanks").click();
+      await click("Mark as done");
+      assert.equal(await p.locator(".thanks").count(), 0);
+      assert.match(await card.textContent(), /Followed up today/);
+      await click("Set another reminder");
+      await click("Set reminder");
+      assert.equal((await jobs())[0].next, day(7));
+      await click("Edit details");
+      await p.fill("[name=ivDate]", day(1));
+      await click("Save details");
+      assert.equal(await p.getByText("Interview saved.").count(), 0);
 
       // add an interview for a company that was never applied to
       await click("Add interview");

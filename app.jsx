@@ -9,8 +9,6 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowRight,
-  Bell,
-  BellPlus,
   Plus,
   Send,
   MessagesSquare,
@@ -24,6 +22,7 @@ import {
 import {
   Agenda,
   Logo,
+  Remind,
   StatusPick,
   date,
   eventsOf,
@@ -129,23 +128,26 @@ function Tracker({ cloud }) {
       );
     else say(null);
   }
+  // After saving a date, offer a reminder for once the interview is over
+  function saved(j) {
+    if (j.ivDate && !j.next && j.status === "Interview")
+      tell("Interview saved.", "Set a follow-up", () => followUp(j));
+    return true;
+  }
   // For an earlier application, or for a company that isn't on the list yet
   function addInterview(details, target) {
     const j = jobs.find((x) => x.id === target.id);
-    if (!j)
-      return save({
-        jobs: [
-          {
-            ...target,
-            ...details,
-            id: Date.now(),
-            status: "Interview",
-            day: today,
-            direct: true,
-          },
-          ...jobs,
-        ],
-      });
+    if (!j) {
+      const item = {
+        ...target,
+        ...details,
+        id: Date.now(),
+        status: "Interview",
+        day: today,
+        direct: true,
+      };
+      return save({ jobs: [item, ...jobs] }) && saved(item);
+    }
     const change = {
       // blank boxes don't wipe what was already saved
       ...Object.fromEntries(Object.entries(details).filter(([, v]) => v)),
@@ -157,12 +159,12 @@ function Tracker({ cloud }) {
       change.ivDate ||= j.next;
       change.next = change.action = "";
     }
-    return update(j.id, change);
+    return update(j.id, change) && saved({ ...j, ...change });
   }
   function followed(j) {
     const done = { followed: today, next: "", action: "" };
     if (update(j.id, done))
-      tell("Follow-up done.", "Remind me again in 1 week", () =>
+      tell("Follow-up done.", "Set another reminder", () =>
         show("Follow up", { ...j, ...done }),
       );
   }
@@ -220,27 +222,7 @@ function Tracker({ cloud }) {
       {page === 2 ? "Add interview" : "Add application"}
     </button>
   );
-  function remind(j) {
-    if (j.status === "Rejected") return <span className="remind">–</span>;
-    const late = j.next && j.next < today;
-    return (
-      <button
-        className={"remind" + (late ? " late" : j.next ? " set" : "")}
-        aria-label={(j.next ? "Change" : "Set") + " follow-up for " + j.company}
-        title={j.next ? j.action || "Follow up" : undefined}
-        onClick={() => show("Follow up", j)}
-      >
-        {j.next ? <Bell /> : <BellPlus />}
-        {!j.next
-          ? "Set"
-          : late
-            ? "Late · " + fmt(j.next)
-            : j.next === today
-              ? "Today"
-              : fmt(j.next)}
-      </button>
-    );
-  }
+  const followUp = (j) => show("Follow up", j);
   const list = (
     <section className={"list" + (page ? " full" : "")}>
       <div className="heading">
@@ -289,7 +271,7 @@ function Tracker({ cloud }) {
           </button>
           <span className="role">{j.role}</span>
           <StatusPick job={j} change={setStatus} />
-          {!!page && remind(j)}
+          {!!page && <Remind job={j} open={followUp} />}
           <span className="on">{fmt(j.day)}</span>
           <button
             className="open"
@@ -475,6 +457,7 @@ function Tracker({ cloud }) {
                 jobs={jobs}
                 edit={(j) => show("Interview details", j)}
                 change={setStatus}
+                followUp={followUp}
                 files={files}
               />
             )}
@@ -529,7 +512,9 @@ function Tracker({ cloud }) {
             <InterviewForm
               job={draft}
               files={files}
-              save={(change) => update(draft.id, change)}
+              save={(change) =>
+                update(draft.id, change) && saved({ ...draft, ...change })
+              }
               close={() => open("")}
             />
           ) : modal === "Add interview" ? (

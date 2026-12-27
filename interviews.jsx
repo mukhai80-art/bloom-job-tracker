@@ -4,6 +4,7 @@ import {
   ExternalLink,
   FileText,
   Link2,
+  Mail,
   MapPin,
   Pencil,
   Phone,
@@ -14,11 +15,13 @@ import {
 } from "lucide-react";
 import {
   Logo,
+  Remind,
   StatusPick,
   clock,
-  date,
   fmt,
+  interviewOver,
   isInterview,
+  needsThanks,
   relative,
   webLink,
 } from "./shared.jsx";
@@ -35,7 +38,7 @@ function fileNote(file, files) {
   return fileSize(file.size);
 }
 
-function Card({ job, edit, change, files }) {
+function Card({ job, edit, change, followUp, files }) {
   const Kind = kinds[job.ivType] || MapPin;
   const join = /^https?:\/\//i.test(job.ivWhere || "") && webLink(job.ivWhere);
   const known = job.links?.length || job.files?.length || job.url;
@@ -76,6 +79,15 @@ function Card({ job, edit, change, files }) {
           </a>
         )}
       </div>
+      {needsThanks(job) && (
+        <button className="thanks" onClick={() => followUp(job)}>
+          <Mail />
+          <span>
+            <b>How did it go?</b>
+            <small>Send a thank-you message or set a reminder</small>
+          </span>
+        </button>
+      )}
       {(job.ivType || (job.ivWhere && !join)) && (
         <div className="fact">
           <Kind />
@@ -130,19 +142,24 @@ function Card({ job, edit, change, files }) {
           </div>
         </div>
       )}
-      <button className="link" onClick={() => edit(job)}>
-        <Pencil />
-        {job.about || job.prep || known ? "Edit details" : "Add details"}
-      </button>
+      <div className="foot">
+        <button className="link" onClick={() => edit(job)}>
+          <Pencil />
+          {job.about || job.prep || known ? "Edit details" : "Add details"}
+        </button>
+        <Remind job={job} open={followUp} long />
+        {job.followed && (
+          <small>Followed up {relative(job.followed).toLowerCase()}</small>
+        )}
+      </div>
     </section>
   );
 }
 
-export function Interviews({ jobs, edit, change, files }) {
-  const today = date();
+export function Interviews({ jobs, edit, change, followUp, files }) {
   const at = (j) => (j.ivDate || "") + (j.ivTime || "");
   const all = jobs.filter(onPage).sort((a, b) => at(a).localeCompare(at(b)));
-  const over = (j) => (j.ivDate && j.ivDate < today) || j.status === "Rejected";
+  const over = (j) => interviewOver(j) || j.status === "Rejected";
   const groups = [
     [
       "Coming up",
@@ -178,6 +195,7 @@ export function Interviews({ jobs, edit, change, files }) {
                 job={j}
                 edit={edit}
                 change={change}
+                followUp={followUp}
                 files={files}
               />
             ))}

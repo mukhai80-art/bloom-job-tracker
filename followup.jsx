@@ -1,18 +1,33 @@
 import React, { useState } from "react";
 import { Copy, Check } from "lucide-react";
-import { date, fmt, relative } from "./shared.jsx";
+import { clock, date, fmt, interviewOver, relative } from "./shared.jsx";
 
-const choices = [
+const soon = [
   ["Tomorrow", 1],
   ["In 3 days", 3],
   ["In 1 week", 7],
   ["In 2 weeks", 14],
-];
+].map(([label, n]) => [label, () => date(n)]);
+// Before an interview, reminders are counted from the interview itself
+const after = (j) =>
+  [
+    ["Day after interview", 1],
+    ["3 days after", 3],
+    ["1 week after", 7],
+  ].map(([label, n]) => [label, () => date(n, j.ivDate + "T12:00")]);
+const ahead = (j) =>
+  j.status === "Interview" && !!j.ivDate && !interviewOver(j);
 function message(j, name) {
   const long = (d) => fmt(d, { month: "long", day: "numeric" });
   const hello = "Hello" + (j.ivWho ? " " + j.ivWho : "") + ",\n\n";
   const bye = "\n\nThank you,\n" + name;
-  if (j.ivDate && j.ivDate <= date())
+  if (ahead(j))
+    return (
+      hello +
+      `Thank you for inviting me to interview for the ${j.role} position at ${j.company}. I would like to confirm that I will be there on ${long(j.ivDate)}${j.ivTime ? " at " + clock(j.ivTime) : ""}. Please let me know if there is anything I should prepare.` +
+      bye
+    );
+  if (interviewOver(j))
     return (
       hello +
       `Thank you for speaking with me on ${long(j.ivDate)} about the ${j.role} position at ${j.company}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?` +
@@ -32,7 +47,10 @@ function message(j, name) {
 }
 
 export function FollowUp({ job, name, save, done }) {
-  const [day, setDay] = useState(job.next || date(7));
+  const choices = ahead(job) ? after(job) : soon;
+  const [day, setDay] = useState(
+    job.next || (ahead(job) ? choices[0][1]() : date(7)),
+  );
   const [action, setAction] = useState(job.action || "");
   const [text, setText] = useState(() => message(job, name));
   const [copied, setCopied] = useState(false);
@@ -61,17 +79,21 @@ export function FollowUp({ job, name, save, done }) {
               ? "Saved "
               : "Applied "}
           {relative(job.day).toLowerCase()}
+          {job.ivDate &&
+            " · Interview " +
+              relative(job.ivDate).toLowerCase() +
+              (job.ivTime ? ", " + clock(job.ivTime) : "")}
           {job.followed &&
             " · Last followed up " + relative(job.followed).toLowerCase()}
         </small>
       </p>
       <div className="chips" role="group" aria-label="Remind me">
-        {choices.map(([label, n]) => (
+        {choices.map(([label, on]) => (
           <button
             type="button"
-            key={n}
-            className={day === date(n) ? "active" : ""}
-            onClick={() => setDay(date(n))}
+            key={label}
+            className={day === on() ? "active" : ""}
+            onClick={() => setDay(on())}
           >
             {label}
           </button>

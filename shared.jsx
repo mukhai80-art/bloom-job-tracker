@@ -1,4 +1,5 @@
 import React from "react";
+import { Bell, BellPlus } from "lucide-react";
 
 export const date = (offset = 0, base = new Date()) => {
   let d = new Date(base);
@@ -70,6 +71,44 @@ export function webLink(text) {
   } catch {
     return "";
   }
+}
+
+// The interview's start time has passed
+export const interviewOver = (j) =>
+  !!j.ivDate && new Date(j.ivDate + "T" + (j.ivTime || "23:59")) < new Date();
+// It is over and nothing has been sent or planned since
+export const needsThanks = (j) =>
+  j.status === "Interview" &&
+  interviewOver(j) &&
+  !j.next &&
+  !(j.followed >= j.ivDate);
+
+// long: used on interview cards, where there is no "Follow up" heading above it
+export function Remind({ job, open, long }) {
+  if (job.status === "Rejected")
+    return long ? null : <span className="remind">–</span>;
+  const day = job.next,
+    late = day && day < date();
+  const text = !day
+    ? long
+      ? "Set follow-up"
+      : "Set"
+    : late
+      ? "Late · " + fmt(day)
+      : day === date()
+        ? "Today"
+        : fmt(day);
+  return (
+    <button
+      className={"remind" + (late ? " late" : day ? " set" : "")}
+      aria-label={(day ? "Change" : "Set") + " follow-up for " + job.company}
+      title={day ? job.action || "Follow up" : undefined}
+      onClick={() => open(job)}
+    >
+      {day ? <Bell /> : <BellPlus />}
+      {long && day ? "Follow up: " + text : text}
+    </button>
+  );
 }
 
 export function StatusPick({ job, change }) {
