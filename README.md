@@ -1,6 +1,6 @@
 # Bloom
 
-A job application tracker with a rolling seven-day goal, search, a table and a board, follow-up reminders and messages, an Interviews page with rounds, and a calendar.
+A job application tracker with a rolling seven-day goal, search, a table and a board, star ratings, checklists, a progress chart, job comparison, follow-up reminders and messages, an Interviews page with rounds, and a calendar.
 
 ## Enable hosting and sync
 
@@ -17,6 +17,11 @@ The tracker starts empty. Use Settings to edit your name and goal. Change a stat
 - **Contact person:** a name, email and phone per application. The Follow up window opens its message in email (Gmail on computers, the mail app on phones) or WhatsApp. Bloom sends nothing itself. Phone numbers without a country code are taken as Malaysian.
 - **Rounds:** an interview can have several, each with its own date, people, preparation and notes on how it went. Records from before rounds existed count as the first round and are converted when one is edited or added.
 - **No reply:** after 7 quiet days without a reminder, Bloom suggests following up. After two follow-ups, or 45 days, it suggests moving on, which sets the status to Done.
+- **Stars:** one to five for how much a job is wanted. The table and the board can show favourites first.
+- **Checklist:** steps per application, with ideas for each stage. Every change is saved at once.
+- **Progress:** how many sent applications got an interview and an offer. A closed application remembers how far it got. Saved jobs and companies that came without an application are not counted.
+- **Compare:** two or three jobs side by side, starting with the offers.
+- **Bunny and meadow:** the bunny on the Overview reacts to offers, interviews, the goal and quiet weeks. Each sent application is a flower: white, pink after an interview, yellow after an offer.
 - **Board:** applications in columns by status. Drag a card, or use its status menu on phones. The choice of table or board is kept per browser.
 
 Signing in moves what was saved in that browser to the account: applications with their rounds and files and, for a new account, the name and goal. They leave the browser's own list only once Firestore has confirmed them. Sample applications stay behind, and so does another version of an application the account already has. After signing out the tracker is empty until the next sign-in.

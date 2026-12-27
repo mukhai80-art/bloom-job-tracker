@@ -1,9 +1,18 @@
 import React, { useState } from "react";
 import { ChevronDown, FileText, Plus, Trash2, X } from "lucide-react";
-import { date, stages } from "./shared.jsx";
+import { Stars, date, first, stages } from "./shared.jsx";
 import { fileProblem, fileSize, useFresh } from "./files.js";
 
 const has = (job, keys) => keys.some((k) => job[k]);
+const details = [
+  "closing",
+  "salary",
+  "place",
+  "mode",
+  "benefits",
+  "travel",
+  "cv",
+];
 
 // A part of the form that stays closed until it is needed
 function Fold({ title, hint, open, children }) {
@@ -109,7 +118,9 @@ function Resume({ cv, set, earlier, files, fresh, busy, setBusy }) {
 export function ApplicationForm({ job, jobs, files, save, remove, close }) {
   const today = date();
   const [cv, setCv] = useState(job.cv || null);
+  const [stars, rate] = useState(job.stars);
   const [busy, setBusy] = useState(false);
+  const start = (key) => (job.focus === key ? first : undefined);
   const fresh = useFresh();
   const earlier = [
     ...new Map(jobs.filter((j) => j.cv).map((j) => [j.cv.id, j.cv])).values(),
@@ -126,12 +137,16 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
       "salary",
       "place",
       "mode",
+      "benefits",
+      "travel",
       "cName",
       "cEmail",
       "cPhone",
     ])
       typed[k] ||= undefined;
-    if (save({ ...typed, notes, cv: cv || undefined, sample: undefined }))
+    if (
+      save({ ...typed, notes, stars, cv: cv || undefined, sample: undefined })
+    )
       fresh.keep(cv ? [cv] : []);
   }
   return (
@@ -156,6 +171,10 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
         Position
         <input name="role" required pattern=".*\S.*" defaultValue={job.role} />
       </label>
+      <div className="wish">
+        How much do you want it?
+        <Stars job={{ stars }} rate={(_, n) => rate(n)} />
+      </div>
       <div className="pair">
         <label>
           Status
@@ -202,8 +221,8 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
       </label>
       <Fold
         title="Job details"
-        hint="Closing date, salary, location, resume"
-        open={has(job, ["closing", "salary", "place", "mode", "cv"])}
+        hint="Closing date, salary, benefits, location, resume"
+        open={details.includes(job.focus) || has(job, details)}
       >
         <div className="pair">
           <label>
@@ -214,6 +233,7 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
             Salary
             <input
               name="salary"
+              ref={start("salary")}
               maxLength="60"
               placeholder="RM 3,500 – 4,500"
               defaultValue={job.salary}
@@ -225,6 +245,7 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
             Location
             <input
               name="place"
+              ref={start("place")}
               maxLength="80"
               placeholder="Kuala Lumpur"
               defaultValue={job.place}
@@ -232,7 +253,7 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
           </label>
           <label>
             Office or remote
-            <select name="mode" defaultValue={job.mode}>
+            <select name="mode" ref={start("mode")} defaultValue={job.mode}>
               <option value="">Not sure yet</option>
               {["Office", "Hybrid", "Remote"].map((m) => (
                 <option key={m}>{m}</option>
@@ -240,6 +261,27 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
             </select>
           </label>
         </div>
+        <label>
+          Benefits
+          <textarea
+            name="benefits"
+            ref={start("benefits")}
+            rows="2"
+            maxLength="600"
+            placeholder="Medical, leave, bonus"
+            defaultValue={job.benefits}
+          />
+        </label>
+        <label>
+          Travel time
+          <input
+            name="travel"
+            ref={start("travel")}
+            maxLength="60"
+            placeholder="30 minutes by car"
+            defaultValue={job.travel}
+          />
+        </label>
         <Resume
           cv={cv}
           set={setCv}
@@ -313,7 +355,7 @@ export function ApplicationForm({ job, jobs, files, save, remove, close }) {
       )}
       <label>
         Notes
-        <textarea name="notes" defaultValue={job.notes} />
+        <textarea name="notes" ref={start("notes")} defaultValue={job.notes} />
       </label>
       {job.url && (
         <a href={job.url} target="_blank" rel="noreferrer">

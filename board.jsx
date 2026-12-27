@@ -1,8 +1,10 @@
 import React, { useState } from "react";
+import { ChecklistButton } from "./checklist.jsx";
 import {
   Extra,
   Logo,
   Remind,
+  Stars,
   StatusPick,
   ahead,
   clock,
@@ -38,8 +40,17 @@ const turn = (j) =>
       ? j.closing
       : "9";
 
+// loved: already sorted with the favourites on top, so keep that order.
 // Drag a card to change its status. On phones the status menu does the same
-export function Board({ jobs, open, change, followUp }) {
+export function Board({
+  jobs,
+  open,
+  change,
+  followUp,
+  rate,
+  checklist,
+  loved,
+}) {
   const [held, hold] = useState(null),
     [over, enter] = useState("");
   const release = () => {
@@ -51,7 +62,7 @@ export function Board({ jobs, open, change, followUp }) {
       {columns.map((status) => {
         const list = jobs
           .filter((j) => j.status === status)
-          .sort((a, b) => turn(a).localeCompare(turn(b)));
+          .sort((a, b) => (loved ? 0 : turn(a).localeCompare(turn(b))));
         return (
           <section
             key={status}
@@ -108,9 +119,11 @@ export function Board({ jobs, open, change, followUp }) {
                       </small>
                     )}
                   </span>
+                  <Stars job={j} rate={rate} />
                   <div className="foot">
                     <StatusPick job={j} change={change} />
                     {!isClosed(j) && <Remind job={j} open={followUp} />}
+                    <ChecklistButton job={j} open={checklist} />
                   </div>
                 </article>
               );

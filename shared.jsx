@@ -1,5 +1,5 @@
 import React from "react";
-import { Bell, BellPlus } from "lucide-react";
+import { Bell, BellPlus, Star } from "lucide-react";
 
 export const date = (offset = 0, base = new Date()) => {
   let d = new Date(base);
@@ -105,8 +105,28 @@ export const hasInterview = (j) =>
 // Nothing more to do, so its reminders stay quiet
 export const isClosed = (j) =>
   j.status === "Rejected" || (j.status === "Done" && !hasInterview(j));
+const ended = (status) => ["Done", "Rejected"].includes(status);
+// 2: got an offer, 1: got an interview. Also right after it was closed
+export function reached(j) {
+  const stage = ended(j.status) ? j.reached : j.status;
+  if (stage === "Offer") return 2;
+  return stage === "Interview" ||
+    (j.status === "Done" && j.interviewed) ||
+    roundsOf(j).some((r) => r.ivDate)
+    ? 1
+    : 0;
+}
 export function statusChange(j, status) {
   if (status === j.status) return { status };
+  // Closing a job remembers how far it got, opening it again forgets that
+  const far = ended(j.status) ? j.reached : j.status;
+  const kept = ended(status) && ["Interview", "Offer"].includes(far);
+  const change = opened(j, status);
+  return kept || j.reached
+    ? { ...change, reached: kept ? far : undefined }
+    : change;
+}
+function opened(j, status) {
   if (status === "Done")
     return { status, doneOn: date(), interviewed: hasInterview(j) };
   // They replied, so follow-ups are counted from zero again
@@ -131,7 +151,7 @@ export function addRound(j, round) {
         (!r.ivName || !round.ivName || r.ivName === round.ivName),
     );
   const past = roundOver(round);
-  const ended = ["Done", "Rejected"].includes(j.status);
+  const closed = ended(j.status);
   const typed = Object.fromEntries(Object.entries(round).filter(([, v]) => v));
   return {
     ...setRounds(
@@ -139,12 +159,12 @@ export function addRound(j, round) {
         ? rounds.map((r) => (r === waiting ? { ...r, ...typed } : r))
         : [
             // The ones before it took place, whatever their date says
-            ...rounds.map((r) => (ended && !past ? { ...r, over: true } : r)),
+            ...rounds.map((r) => (closed && !past ? { ...r, over: true } : r)),
             { rid: String(Date.now()), ...round },
           ],
     ),
     // An older round added for the record doesn't reopen anything
-    ...(!(past && (ended || j.status === "Offer")) && { status: "Interview" }),
+    ...(!(past && (closed || j.status === "Offer")) && { status: "Interview" }),
     ...(!past && { follows: 0 }),
   };
 }
@@ -319,6 +339,33 @@ export function Remind({ job, open, long }) {
     </button>
   );
 }
+
+// How much this job is wanted. The same star again takes the rating away
+export function Stars({ job, rate }) {
+  return (
+    <span
+      className="stars"
+      role="group"
+      aria-label={"Rating" + (job.company ? " for " + job.company : "")}
+    >
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-label={n + (n === 1 ? " star" : " stars")}
+          aria-pressed={job.stars === n}
+          className={n <= (job.stars || 0) ? "on" : ""}
+          onClick={() => rate(job, n === job.stars ? undefined : n)}
+        >
+          <Star />
+        </button>
+      ))}
+    </span>
+  );
+}
+
+// The box a dialog starts in. It has to be marked before the dialog opens
+export const first = (box) => box?.setAttribute("autofocus", "");
 
 export function StatusPick({ job, change }) {
   return (

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test.mjs && node jobs-test.mjs && node sync-test.mjs && node signin-test.mjs",
+    "test": "node test.mjs && node jobs-test.mjs && node ideas-test.mjs && node sync-test.mjs && node signin-test.mjs",
     "dev": "vite --port 3000",
     "build": "vite build && node standalone.mjs"
   },

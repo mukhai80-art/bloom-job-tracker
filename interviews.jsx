@@ -24,6 +24,7 @@ import {
   StatusPick,
   clock,
   date,
+  first,
   fmt,
   hasInterview,
   interviewOver,
@@ -39,6 +40,7 @@ import {
   withRound,
 } from "./shared.jsx";
 import { chatLink, mailLink, onPhone, whatsapp } from "./contact.js";
+import { ChecklistButton } from "./checklist.jsx";
 import { fileProblem, fileSize, useFresh } from "./files.js";
 
 const kinds = { "Video call": Video, "Phone call": Phone, "In person": MapPin };
@@ -172,6 +174,8 @@ function Company({ job, files, full }) {
           <span>{jobLine(job)}</span>
         </div>
       )}
+      {full && job.travel && <Text title="Travel time">{job.travel}</Text>}
+      {full && job.benefits && <Text title="Benefits">{job.benefits}</Text>}
       {job.about && <Text title="About the company">{job.about}</Text>}
       {!!known(job) && (
         <div className="text">
@@ -300,7 +304,16 @@ export function InterviewView({ job, files, edit, close }) {
   );
 }
 
-function Card({ job, view, edit, change, followUp, addRound, files }) {
+function Card({
+  job,
+  view,
+  edit,
+  change,
+  followUp,
+  addRound,
+  checklist,
+  files,
+}) {
   const others = job.rounds.filter((r) => r.rid !== job.rid);
   const quiet = noReply(job);
   const [Icon, title, hint] = quiet?.due
@@ -369,6 +382,7 @@ function Card({ job, view, edit, change, followUp, addRound, files }) {
             Add round
           </button>
         )}
+        <ChecklistButton job={job} open={checklist} />
         <Remind job={job} open={followUp} long />
         {job.followed && (
           <small>Followed up {relative(job.followed).toLowerCase()}</small>
@@ -487,9 +501,6 @@ function Target({ choices }) {
     </>
   );
 }
-
-// The box a dialog starts in. It has to be marked before the dialog opens
-const first = (box) => box?.setAttribute("autofocus", "");
 
 // jobs: adds an interview to one of them or to a new company.
 // round: adds one more round to this job, so what is the same for every round is left out

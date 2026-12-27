@@ -58,7 +58,11 @@ try {
       // status straight from the table, kept after a reload
       await nav("Applications");
       await p.getByLabel("Status for Acme").selectOption("Offer");
-      assert.equal(await p.locator(".toast").count(), 0);
+      assert.match(
+        await p.locator(".toast").textContent(),
+        /You got an offer from Acme!Add salary and benefits/,
+      );
+      assert.equal(await p.locator(".cheer").count(), 1);
       await p.reload();
       await nav("Applications");
       assert.equal(await p.getByLabel("Status for Acme").inputValue(), "Offer");

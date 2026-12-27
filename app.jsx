@@ -19,12 +19,15 @@ import {
   Download,
   Kanban,
   List,
+  ChartNoAxesColumn,
+  Scale,
 } from "lucide-react";
 import {
   Agenda,
   Extra,
   Logo,
   Remind,
+  Stars,
   StatusPick,
   addRound,
   current,
@@ -36,6 +39,7 @@ import {
   isInterview,
   needsThanks,
   noReply,
+  reached,
   roundsOf,
   setRounds,
   stages,
@@ -43,6 +47,10 @@ import {
 } from "./shared.jsx";
 import { ApplicationForm } from "./application.jsx";
 import { Board } from "./board.jsx";
+import { Cheer, Meadow, feeling } from "./bunny.jsx";
+import { Checklist, ChecklistButton } from "./checklist.jsx";
+import { Compare } from "./compare.jsx";
+import { Progress } from "./progress.jsx";
 import { Calendar } from "./calendar.jsx";
 import { FollowUp } from "./followup.jsx";
 import { InterviewForm, Interviews, InterviewView } from "./interviews.jsx";
@@ -109,10 +117,22 @@ function Tracker({ cloud }) {
     [draft, edit] = useState({}),
     [filter, choose] = useState("All statuses"),
     [query, search] = useState(""),
-    [board, setBoard] = useState(false),
+    [view, setView] = useState("Table"),
+    [order, setOrder] = useState(
+      () => localStorage.getItem("bloom-sort") || "Newest first",
+    ),
+    [cheering, celebrate] = useState(0), // counts, so a second one starts over
     [toast, say] = useState(null);
   const files = useFiles(cloud, data.jobs);
-  const hide = useRef();
+  const board = view === "Board",
+    loved = order === "Favourites first";
+  const hide = useRef(),
+    calm = useRef();
+  function cheer() {
+    clearTimeout(calm.current);
+    celebrate((n) => n + 1);
+    calm.current = setTimeout(() => celebrate(0), 3200);
+  }
   function tell(text, label, act) {
     clearTimeout(hide.current);
     say({ text, label, act });
@@ -132,7 +152,11 @@ function Tracker({ cloud }) {
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     )
-    .sort((a, b) => b.day.localeCompare(a.day));
+    .sort(
+      (a, b) =>
+        (page && loved ? (b.stars || 0) - (a.stars || 0) : 0) ||
+        b.day.localeCompare(a.day),
+    );
   const visible = found.filter(
     (j) =>
       !page ||
@@ -163,7 +187,15 @@ function Tracker({ cloud }) {
   const stored = (j) => now().jobs.find((x) => x.id === j.id);
   const update = (id, change) =>
     saveJobs(now().jobs.map((j) => (j.id === id ? { ...j, ...change } : j)));
+  // Saved without closing the window it was changed in
+  const put = (id, change) =>
+    persist({
+      ...now(),
+      jobs: now().jobs.map((j) => (j.id === id ? { ...j, ...change } : j)),
+    });
+  const rate = (j, stars) => put(j.id, { stars });
   function show(name, j) {
+    celebrate(0);
     edit(j);
     open(name);
   }
@@ -171,6 +203,8 @@ function Tracker({ cloud }) {
     if (status === j.status) return;
     const change = statusChange(j, status);
     if (!update(j.id, change)) return;
+    if (["Interview", "Offer"].includes(status)) cheer();
+    if (status === "Offer") return tellOffer(j);
     const after = current({ ...j, ...change });
     if (status === "Interview" && !after.ivDate)
       tell(j.company + " wants to interview you!", "Add details", () =>
@@ -184,16 +218,29 @@ function Tracker({ cloud }) {
       );
     else say(null);
   }
+  function tellOffer(j) {
+    const more = now().jobs.filter((x) => x.status === "Offer").length > 1;
+    tell(
+      "You got an offer from " + j.company + "!",
+      more ? "Compare offers" : "Add salary and benefits",
+      () => {
+        if (!more) return job({ ...j, status: "Offer", focus: "salary" });
+        navigate(1);
+        setView("Compare");
+      },
+    );
+  }
   function moveOn(j) {
-    const { status, doneOn, interviewed } = j;
+    const { status, doneOn, interviewed, reached } = j;
     if (update(j.id, statusChange(j, "Done")))
       tell("Moved on from " + j.company + ".", "Undo", () =>
-        update(j.id, { status, doneOn, interviewed }),
+        update(j.id, { status, doneOn, interviewed, reached }),
       );
   }
   // After saving a date, offer a reminder for once the interview is over
-  function saved(item) {
+  function saved(item, was) {
     const j = current(item);
+    if (j.status === "Interview" && was !== "Interview") cheer();
     if (j.ivDate && !j.next && j.status === "Interview")
       tell("Interview saved.", "Set a follow-up", () => followUp(j));
     return true;
@@ -227,7 +274,7 @@ function Tracker({ cloud }) {
       files: [...(j.files || []), ...files],
       ...(older && { next: "", action: "" }),
     };
-    return update(j.id, change) && saved({ ...j, ...change });
+    return update(j.id, change) && saved({ ...j, ...change }, j.status);
   }
   function editRound(round, shared) {
     const j = stored(draft) || draft;
@@ -244,7 +291,7 @@ function Tracker({ cloud }) {
       ),
       ...(again && j.status === "Done" && statusChange(j, "Interview")),
     };
-    return update(j.id, change) && saved({ ...j, ...change });
+    return update(j.id, change) && saved({ ...j, ...change }, j.status);
   }
   function followed(j) {
     const done = {
@@ -268,16 +315,23 @@ function Tracker({ cloud }) {
     choose(status);
     search("");
     say(null);
+    celebrate(0);
     // A list picked on the Overview is always shown as a table
-    setBoard(
-      status === "All statuses" && localStorage.getItem("bloom-view") === "1",
+    setView(
+      status === "All statuses" && localStorage.getItem("bloom-view") === "1"
+        ? "Board"
+        : "Table",
     );
   }
-  function lay(out) {
-    setBoard(out);
+  function prefer(key, value) {
     try {
-      localStorage.setItem("bloom-view", out ? "1" : "");
+      localStorage.setItem(key, value);
     } catch {} // only a preference
+  }
+  function lay(out) {
+    setView(out);
+    if (out === "Board" || out === "Table")
+      prefer("bloom-view", out === "Board" ? "1" : "");
   }
   function job(j) {
     if (j?.id) show("Edit application", j);
@@ -304,14 +358,23 @@ function Tracker({ cloud }) {
       const all = { ...statusChange(draft, change.status), ...change };
       if (!update(draft.id, all)) return false;
       // back to the message the contact person was needed for
-      if (draft.focus)
+      if (draft.focus === "contact")
         followUp(current({ ...draft, ...all, focus: undefined }));
+      else if (
+        change.status !== draft.status &&
+        ["Interview", "Offer"].includes(change.status)
+      ) {
+        cheer();
+        if (change.status === "Offer" && !change.salary)
+          tellOffer({ ...draft, ...all });
+      }
       return true;
     }
     const item = { ...change, id: Date.now() };
     if (!saveJobs([item, ...now().jobs])) return false;
     choose("All statuses");
     search("");
+    if (["Interview", "Offer"].includes(item.status)) cheer();
     if (item.status === "Interview")
       tell(item.company + " added.", "Add interview details", () =>
         editInterview(current(item)),
@@ -328,18 +391,22 @@ function Tracker({ cloud }) {
     </button>
   );
   const followUp = (j) => show("Follow up", j);
+  const checklist = (j) => show("Checklist", j);
+  const listed = board || view === "Table";
   const tools = (
     <div className="heading tools">
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          placeholder="Search company or role"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-      </label>
-      {!board && (
+      {listed && (
+        <label className="search">
+          <Search />
+          <input
+            type="search"
+            placeholder="Search company or role"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+      )}
+      {view === "Table" && (
         <select
           aria-label="Filter status"
           value={filter}
@@ -350,16 +417,31 @@ function Tracker({ cloud }) {
           ))}
         </select>
       )}
+      {listed && (
+        <select
+          aria-label="Sort by"
+          value={order}
+          onChange={(e) => {
+            setOrder(e.target.value);
+            prefer("bloom-sort", e.target.value);
+          }}
+        >
+          <option>Newest first</option>
+          <option>Favourites first</option>
+        </select>
+      )}
       <div className="switch" role="group" aria-label="Show as">
         {[
           ["Table", List],
           ["Board", Kanban],
-        ].map(([label, Icon], i) => (
+          ["Progress", ChartNoAxesColumn],
+          ["Compare", Scale],
+        ].map(([label, Icon]) => (
           <button
             key={label}
-            aria-pressed={board === !!i}
-            className={board === !!i ? "active" : ""}
-            onClick={() => lay(!!i)}
+            aria-pressed={view === label}
+            className={view === label ? "active" : ""}
+            onClick={() => lay(label)}
           >
             <Icon />
             {label}
@@ -412,7 +494,15 @@ function Tracker({ cloud }) {
             </button>
             <span className="role">
               {j.role}
-              {!!page && <Extra job={j} />}
+              {!!page && (
+                <>
+                  <Extra job={j} />
+                  <span className="marks">
+                    <Stars job={j} rate={rate} />
+                    <ChecklistButton job={j} open={checklist} />
+                  </span>
+                </>
+              )}
             </span>
             <StatusPick job={j} change={setStatus} />
             {!!page && (
@@ -439,6 +529,7 @@ function Tracker({ cloud }) {
       {!visible.length && nothing}
     </section>
   );
+  const [mood, words] = feeling(jobs, applied, week >= goal);
   const account = () => open("Settings");
   return (
     <>
@@ -493,6 +584,7 @@ function Tracker({ cloud }) {
         {!page ? (
           <>
             <div className="hero">
+              <Meadow mood={mood} sent={applied} />
               <div className="date">
                 <CalendarDays />
                 {fmt(today, {
@@ -511,8 +603,16 @@ function Tracker({ cloud }) {
                   />
                 </svg>
               </h1>
-              <div>Every application is a step closer. Keep going!</div>
+              <div className="says">{words}</div>
               {add}
+              {!!applied.length && (
+                <small>
+                  {applied.length === 1
+                    ? "1 flower"
+                    : applied.length + " flowers"}{" "}
+                  in your meadow, one for each application
+                </small>
+              )}
             </div>
             <div className="stats">
               {[BriefcaseBusiness, Send, MessagesSquare, Trophy].map(
@@ -645,7 +745,17 @@ function Tracker({ cloud }) {
               <h1>{titles[page]}</h1>
               {add}
             </div>
-            {page === 1 && !board && list}
+            {page === 1 && view === "Table" && list}
+            {page === 1 && !listed && tools}
+            {page === 1 && view === "Progress" && (
+              <Progress
+                sent={applied}
+                direct={jobs.filter((j) => j.direct && reached(j)).length}
+              />
+            )}
+            {page === 1 && view === "Compare" && (
+              <Compare jobs={jobs} open={job} change={setStatus} rate={rate} />
+            )}
             {page === 1 && board && (
               <>
                 {tools}
@@ -655,6 +765,9 @@ function Tracker({ cloud }) {
                   open={job}
                   change={setStatus}
                   followUp={followUp}
+                  rate={rate}
+                  checklist={checklist}
+                  loved={loved}
                 />
               </>
             )}
@@ -665,6 +778,7 @@ function Tracker({ cloud }) {
                 edit={editInterview}
                 change={setStatus}
                 followUp={followUp}
+                checklist={checklist}
                 addRound={(j) =>
                   show("Add round", {
                     id: j.id,
@@ -693,6 +807,7 @@ function Tracker({ cloud }) {
           <button onClick={account}>{status}</button>
         </footer>
       </main>
+      {!!cheering && !modal && <Cheer key={cheering} />}
       {toast && !modal && (
         <div className="toast" role="status">
           {toast.text}
@@ -722,7 +837,13 @@ function Tracker({ cloud }) {
               <X />
             </button>
           </div>
-          {modal === "Interview details" ? (
+          {modal === "Checklist" ? (
+            <Checklist
+              job={stored(draft)}
+              save={(change) => put(draft.id, change)}
+              close={() => open("")}
+            />
+          ) : modal === "Interview details" ? (
             <InterviewView
               job={draft}
               files={files}

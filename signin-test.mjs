@@ -128,6 +128,7 @@ async function all(cloud) {
   await p.getByText("Ready to sync").waitFor();
   assert.equal(await p.locator(".name").count(), 0);
   await p.getByText("Add your first application to start tracking.").waitFor();
+  await until(async () => (await heard(p)).length > 2, "all texts heard");
   assert.deepEqual(await heard(p), [
     "Your applications are in your Google account. Sign in to see them",
     "Loading your applications…",

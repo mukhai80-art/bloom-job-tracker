@@ -25,6 +25,9 @@ const words = [
   "cName",
   "cEmail",
   "cPhone",
+  "benefits",
+  "travel",
+  "reached",
   ...round,
 ];
 const texts = (o, keys) =>
@@ -68,6 +71,15 @@ export function parseBackup(raw) {
         (j.closing && !validDate(j.closing)) ||
         !texts(j, words) ||
         (j.follows != null && !Number.isSafeInteger(j.follows)) ||
+        (j.stars != null && ![1, 2, 3, 4, 5].includes(j.stars)) ||
+        (j.todo != null &&
+          !(
+            Array.isArray(j.todo) &&
+            j.todo.every(
+              (t) =>
+                typeof t?.text === "string" && typeof t.done === "boolean",
+            )
+          )) ||
         (j.cv != null && !validFile(j.cv)) ||
         (j.rounds != null &&
           !(
