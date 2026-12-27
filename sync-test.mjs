@@ -38,6 +38,7 @@ try {
   await click("Sign in with Google");
   await p.getByText("Ready to sync").waitFor();
   assert.equal(await p.locator(".row strong").count(), 0);
+  assert.match(await p.textContent("h1"), /Eiyra/);
   await click("Settings");
   await p.fill("[name=name]", "Anna");
   await click("Save changes");
@@ -66,7 +67,7 @@ try {
   await p.locator(".sync").getByText("Synced with Firebase").waitFor();
   assert.equal(await p.evaluate(() => window.doc.revision), 3);
   await click("Sign out");
-  await p.getByText(/Hello, Mia/).waitFor();
+  await p.getByText(/Hello, Eiyra/).waitFor();
   await click("Settings");
   await click("Sign in with Google");
   await p.getByText(/Hello, Jane/).waitFor();

@@ -91,15 +91,10 @@ export function useAccount() {
 
 export function useTracker({ user, F, db }, initial) {
   const key = user ? "bloom:account:" + user.uid : guestKey;
-  const empty = {
-    name: user?.displayName?.split(" ")[0] || "Friend",
-    goal: 8,
-    jobs: [],
-  };
   const [record, set] = useState(() => {
     const raw = localStorage.getItem(key);
     if (!user) return { data: raw ? parseBackup(raw) : initial };
-    return raw ? JSON.parse(raw) : { data: empty, revision: 0, dirty: false };
+    return raw ? JSON.parse(raw) : { data: initial, revision: 0, dirty: false };
   });
   const [remote, receive] = useState(null);
   const [error, fail] = useState("");
@@ -136,7 +131,7 @@ export function useTracker({ user, F, db }, initial) {
           if (snap.exists()) {
             const { payload, revision } = snap.data();
             receive({ data: parseBackup(payload), payload, revision });
-          } else receive({ data: empty, revision: 0 });
+          } else receive({ data: initial, revision: 0 });
         } catch {
           fail("Invalid cloud record. Sync paused.");
         }

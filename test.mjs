@@ -20,13 +20,19 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    assert.match(await p.textContent("h1"), /Hello, Eiyra!/);
+    assert.equal(await p.locator(".row strong, .event").count(), 0);
+    assert.deepEqual(await p.locator(".stats b").allTextContents(), [
+      "0",
+      "0",
+      "0",
+      "0",
+    ]);
     await click("Add application");
     await p.fill("[name=company]", "Acme");
     await p.fill("[name=role]", "Engineer");
     await p.fill("[name=next]", await p.inputValue("[name=day]"));
     await p.locator("form .primary").click();
-    await click("Clear sample data");
-    await click("Confirm");
     await p.reload();
     await p.getByText("Acme", { exact: false }).first().click();
     await p.selectOption("[name=status]", "Interview");

@@ -11,7 +11,7 @@ A job application tracker with a rolling seven-day goal, search, status filters 
 
 ## Data and privacy
 
-Guest mode starts with examples. Clear them from the footer. Signed-in accounts start with an empty tracker. Use Settings to edit your name and goal. Select an application to change its status or schedule an event. Calendar events are in-app only.
+The tracker starts empty. Use Settings to edit your name and goal. Select an application to change its status or schedule an event. Calendar events are in-app only.
 
 To transfer guest records or move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
 

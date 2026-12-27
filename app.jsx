@@ -35,30 +35,7 @@ const date = (offset = 0, base = new Date()) => {
 const fmt = (v, options = { month: "short", day: "numeric" }) =>
   new Date(v + "T12:00").toLocaleDateString("en-US", options);
 const stages = ["Applied", "Interview", "Offer", "Rejected", "Saved"];
-const examples = [
-  ["Google", "UX Designer", 1, 1],
-  ["Spotify", "Product Designer", 0],
-  ["Figma", "UI Designer", 0, 3],
-  ["Notion", "Product Designer", 1, 5],
-  ["Airbnb", "Visual Designer", 2],
-  ["Linear", "UX Designer", 0],
-  ["Canva", "Graphic Designer", 3],
-  ["Stripe", "Designer", 0],
-  ["Slack", "Product Designer", 1],
-  ["Uber", "UX Designer", 3],
-  ["Netflix", "UI Designer", 0],
-  ["Pinterest", "Product Designer", 0],
-].map(([company, role, s, event], i) => ({
-  company,
-  role,
-  status: stages[s],
-  day: date(i < 5 ? -i : -i - 3),
-  next: event ? date(event) : "",
-  action: event ? (s ? "Interview" : "Follow up") : "",
-  id: i + 1,
-  sample: true,
-}));
-const initial = { name: "Mia", goal: 8, jobs: examples };
+const initial = { name: "Eiyra", goal: 8, jobs: [] };
 function Logo({ company }) {
   let icon = {
     Google: (
