@@ -1,6 +1,13 @@
 import React, { useState } from "react";
 import { Copy, Check } from "lucide-react";
-import { clock, date, fmt, interviewOver, relative } from "./shared.jsx";
+import {
+  clock,
+  date,
+  fmt,
+  heldOn,
+  interviewOver,
+  relative,
+} from "./shared.jsx";
 
 const soon = [
   ["Tomorrow", 1],
@@ -30,7 +37,7 @@ function message(j, name) {
   if (interviewOver(j))
     return (
       hello +
-      `Thank you for speaking with me on ${long(j.ivDate)} about the ${j.role} position at ${j.company}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?` +
+      `Thank you for speaking with me on ${long(heldOn(j))} about the ${j.role} position at ${j.company}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?` +
       bye
     );
   if (j.direct)

@@ -38,9 +38,14 @@ export function parseBackup(raw) {
         typeof j.role !== "string" ||
         !validDate(j.day) ||
         (j.next && !validDate(j.next)) ||
-        !["Applied", "Interview", "Rejected", "Offer", "Saved"].includes(
-          j.status,
-        ) ||
+        ![
+          "Applied",
+          "Interview",
+          "Done",
+          "Rejected",
+          "Offer",
+          "Saved",
+        ].includes(j.status) ||
         (j.ivDate && !validDate(j.ivDate)) ||
         ["url", "notes", "action", ...interview].some(
           (k) => j[k] != null && typeof j[k] !== "string",

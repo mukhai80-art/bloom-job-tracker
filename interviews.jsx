@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
   ExternalLink,
+  Eye,
   FileText,
   Link2,
   Mail,
@@ -19,6 +20,8 @@ import {
   StatusPick,
   clock,
   fmt,
+  hasInterview,
+  isClosed,
   interviewOver,
   isInterview,
   needsThanks,
@@ -38,61 +41,72 @@ function fileNote(file, files) {
   return fileSize(file.size);
 }
 
-function Card({ job, edit, change, followUp, files }) {
-  const Kind = kinds[job.ivType] || MapPin;
-  const join = /^https?:\/\//i.test(job.ivWhere || "") && webLink(job.ivWhere);
-  const known = job.links?.length || job.files?.length || job.url;
+const joinLink = (job) =>
+  /^https?:\/\//i.test(job.ivWhere || "") && webLink(job.ivWhere);
+const known = (job) => job.links?.length || job.files?.length || job.url;
+const detailed = (job) =>
+  !!(job.ivWho || job.ivWhere || job.about || job.prep || known(job));
+
+const Who = ({ job }) => (
+  <strong>
+    <Logo company={job.company} />
+    <span>
+      {job.company}
+      <small>{job.role}</small>
+    </span>
+  </strong>
+);
+
+// Without edit it only shows the date
+function Slot({ job, edit }) {
+  const join = joinLink(job);
   return (
-    <section className="iv">
-      <div className="heading">
-        <strong>
-          <Logo company={job.company} />
-          <span>
-            {job.company}
-            <small>{job.role}</small>
-          </span>
-        </strong>
-        <StatusPick job={job} change={change} />
-      </div>
-      <div className={"slot" + (job.ivDate ? "" : " none")}>
-        <CalendarDays />
-        {job.ivDate ? (
-          <span>
-            <b>
-              {fmt(job.ivDate, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })}
-              {job.ivTime && " · " + clock(job.ivTime)}
-            </b>
-            <small>{relative(job.ivDate)}</small>
-          </span>
-        ) : (
-          <button className="link" onClick={() => edit(job)}>
-            Add the date and time
-          </button>
-        )}
-        {join && (
-          <a className="join" href={join} target="_blank" rel="noreferrer">
-            Join
-          </a>
-        )}
-      </div>
-      {needsThanks(job) && (
-        <button className="thanks" onClick={() => followUp(job)}>
-          <Mail />
-          <span>
-            <b>How did it go?</b>
-            <small>Send a thank-you message or set a reminder</small>
-          </span>
+    <div className={"slot" + (job.ivDate ? "" : " none")}>
+      <CalendarDays />
+      {job.ivDate ? (
+        <span>
+          <b>
+            {fmt(job.ivDate, {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            })}
+            {job.ivTime && " · " + clock(job.ivTime)}
+          </b>
+          <small>{relative(job.ivDate)}</small>
+        </span>
+      ) : !edit ? (
+        <span>No date yet</span>
+      ) : (
+        <button className="link" onClick={() => edit(job)}>
+          Add the date and time
         </button>
       )}
-      {(job.ivType || (job.ivWhere && !join)) && (
+      {join && (
+        <a className="join" href={join} target="_blank" rel="noreferrer">
+          Join
+        </a>
+      )}
+    </div>
+  );
+}
+
+// full: every line in full, for the read-only view
+function Facts({ job, files, full }) {
+  const Kind = kinds[job.ivType] || MapPin,
+    join = joinLink(job);
+  return (
+    <div className={"facts" + (full ? " full" : "")}>
+      {(job.ivType || (job.ivWhere && (full || !join))) && (
         <div className="fact">
           <Kind />
           <span>
             {[job.ivType, !join && job.ivWhere].filter(Boolean).join(" · ")}
+            {full && join && (
+              <a href={join} target="_blank" rel="noreferrer">
+                {job.ivWhere}
+              </a>
+            )}
           </span>
         </div>
       )}
@@ -114,7 +128,7 @@ function Card({ job, edit, change, followUp, files }) {
           <p>{job.prep}</p>
         </div>
       )}
-      {!!known && (
+      {!!known(job) && (
         <div className="text">
           <h3>Links and files</h3>
           <div className="chips">
@@ -142,10 +156,86 @@ function Card({ job, edit, change, followUp, files }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+export function InterviewView({ job, files, edit, close }) {
+  const planned = job.next && !isClosed(job);
+  return (
+    <div className="iv view">
+      <div className="heading">
+        <Who job={job} />
+        <span className={"badge " + job.status}>{job.status}</span>
+      </div>
+      <Slot job={job} />
+      <Facts job={job} files={files} full />
+      {job.notes && (
+        <div className="text">
+          <h3>Notes</h3>
+          <p>{job.notes}</p>
+        </div>
+      )}
+      {(planned || job.followed) && (
+        <div className="text">
+          <h3>Follow up</h3>
+          {planned && (
+            <p>
+              {(job.action || "Follow up") + " · " + fmt(job.next)} (
+              {relative(job.next).toLowerCase()})
+            </p>
+          )}
+          {job.followed && (
+            <p>Last followed up {relative(job.followed).toLowerCase()}</p>
+          )}
+        </div>
+      )}
+      {!detailed(job) && <p>No other details yet.</p>}
+      <div className="actions">
+        <button onClick={edit}>
+          <Pencil />
+          Edit
+        </button>
+        <button className="primary" onClick={close}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Card({ job, view, edit, change, followUp, files }) {
+  return (
+    <section className="iv">
+      <div className="heading">
+        <button
+          className="who"
+          aria-label={"View " + job.company}
+          onClick={() => view(job)}
+        >
+          <Who job={job} />
+        </button>
+        <StatusPick job={job} change={change} />
+      </div>
+      <Slot job={job} edit={edit} />
+      {needsThanks(job) && (
+        <button className="thanks" onClick={() => followUp(job)}>
+          <Mail />
+          <span>
+            <b>How did it go?</b>
+            <small>Send a thank-you message or set a reminder</small>
+          </span>
+        </button>
+      )}
+      <Facts job={job} files={files} />
       <div className="foot">
+        <button className="link" onClick={() => view(job)}>
+          <Eye />
+          View details
+        </button>
         <button className="link" onClick={() => edit(job)}>
           <Pencil />
-          {job.about || job.prep || known ? "Edit details" : "Add details"}
+          {detailed(job) ? "Edit" : "Add details"}
         </button>
         <Remind job={job} open={followUp} long />
         {job.followed && (
@@ -156,9 +246,11 @@ function Card({ job, edit, change, followUp, files }) {
   );
 }
 
-export function Interviews({ jobs, edit, change, followUp, files }) {
+export function Interviews({ jobs, view, edit, change, followUp, files }) {
   const at = (j) => (j.ivDate || "") + (j.ivTime || "");
-  const all = jobs.filter(onPage).sort((a, b) => at(a).localeCompare(at(b)));
+  const all = jobs
+    .filter(hasInterview)
+    .sort((a, b) => at(a).localeCompare(at(b)));
   const over = (j) => interviewOver(j) || j.status === "Rejected";
   const groups = [
     [
@@ -193,6 +285,7 @@ export function Interviews({ jobs, edit, change, followUp, files }) {
               <Card
                 key={j.id}
                 job={j}
+                view={view}
                 edit={edit}
                 change={change}
                 followUp={followUp}
@@ -251,8 +344,8 @@ function Target({ choices, hidden }) {
           </select>
           {hidden && (
             <small>
-              Companies already on this page aren’t listed. Use Edit details on
-              their card.
+              Companies already on this page aren’t listed. Use Edit on their
+              card.
             </small>
           )}
         </label>
@@ -261,7 +354,6 @@ function Target({ choices, hidden }) {
   );
 }
 
-const onPage = (j) => j.status === "Interview" || !!j.ivDate;
 export function InterviewForm({ job, jobs, save, close, files }) {
   const [links, setLinks] = useState(
     job.links?.length ? job.links : [{ name: "", url: "" }],
@@ -349,9 +441,9 @@ export function InterviewForm({ job, jobs, save, close, files }) {
       {jobs ? (
         <Target
           choices={jobs
-            .filter((j) => !onPage(j))
+            .filter((j) => !hasInterview(j))
             .sort((a, b) => b.day.localeCompare(a.day))}
-          hidden={jobs.some(onPage)}
+          hidden={jobs.some(hasInterview)}
         />
       ) : (
         <p className="lead">

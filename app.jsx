@@ -27,12 +27,15 @@ import {
   date,
   eventsOf,
   fmt,
+  hasInterview,
   isInterview,
+  needsThanks,
   stages,
+  statusChange,
 } from "./shared.jsx";
 import { Calendar } from "./calendar.jsx";
 import { FollowUp } from "./followup.jsx";
-import { InterviewForm, Interviews } from "./interviews.jsx";
+import { InterviewForm, Interviews, InterviewView } from "./interviews.jsx";
 import { useFiles } from "./files.js";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
@@ -107,7 +110,7 @@ function Tracker({ cloud }) {
     .sort((a, b) => b.day.localeCompare(a.day));
   const events = eventsOf(jobs);
   // Late follow-ups stay on the list until they are done
-  const upcoming = events.filter((e) => e.late || e.day >= today);
+  const upcoming = events.filter((e) => !e.done && (e.late || e.day >= today));
   function save(changes) {
     const value = { ...data, ...changes };
     const ok = persist(value);
@@ -121,11 +124,15 @@ function Tracker({ cloud }) {
     open(name);
   }
   function setStatus(j, status) {
-    if (!update(j.id, { status })) return;
+    const change = statusChange(j, status),
+      now = { ...j, ...change };
+    if (!update(j.id, change)) return;
     if (status === "Interview" && !j.ivDate)
       tell(j.company + " wants to interview you!", "Add details", () =>
-        show("Interview details", { ...j, status }),
+        editInterview(now),
       );
+    else if (status === "Done" && needsThanks(now))
+      tell("Interview done.", "Send a thank-you", () => followUp(now));
     else say(null);
   }
   // After saving a date, offer a reminder for once the interview is over
@@ -170,6 +177,7 @@ function Tracker({ cloud }) {
   }
   const pick = (e) =>
     show(e.kind === "Interview" ? "Interview details" : "Follow up", e.job);
+  const editInterview = (j) => show("Edit interview", j);
   function navigate(i, status = "All statuses") {
     go(i);
     choose(status);
@@ -203,14 +211,18 @@ function Tracker({ cloud }) {
       action: values.action.trim(),
       sample: undefined,
     };
-    if (draft.id) return update(draft.id, change);
+    if (draft.id)
+      return update(draft.id, {
+        ...change,
+        ...statusChange(draft, change.status),
+      });
     const item = { ...change, id: Date.now() };
     if (!save({ jobs: [item, ...jobs] })) return;
     choose("All statuses");
     search("");
     if (item.status === "Interview")
       tell(item.company + " added.", "Add interview details", () =>
-        show("Interview details", item),
+        editInterview(item),
       );
   }
   const add = (
@@ -391,8 +403,13 @@ function Tracker({ cloud }) {
                       }
                       <b>
                         {i
-                          ? jobs.filter((j) => j.status === stages[i - 1])
-                              .length
+                          ? jobs.filter(
+                              (j) =>
+                                j.status === stages[i - 1] ||
+                                (i === 2 &&
+                                  j.status === "Done" &&
+                                  hasInterview(j)),
+                            ).length
                           : applied.length}
                       </b>
                     </span>
@@ -455,7 +472,8 @@ function Tracker({ cloud }) {
             {page === 2 && (
               <Interviews
                 jobs={jobs}
-                edit={(j) => show("Interview details", j)}
+                view={(j) => show("Interview details", j)}
+                edit={editInterview}
                 change={setStatus}
                 followUp={followUp}
                 files={files}
@@ -509,12 +527,28 @@ function Tracker({ cloud }) {
             </button>
           </div>
           {modal === "Interview details" ? (
+            <InterviewView
+              job={draft}
+              files={files}
+              edit={() => editInterview(draft)}
+              close={() => open("")}
+            />
+          ) : modal === "Edit interview" ? (
             <InterviewForm
               job={draft}
               files={files}
-              save={(change) =>
-                update(draft.id, change) && saved({ ...draft, ...change })
-              }
+              save={(change) => {
+                // a new date ahead means another interview is coming
+                if (
+                  draft.status === "Done" &&
+                  change.ivDate !== draft.ivDate &&
+                  change.ivDate >= today
+                )
+                  change.status = "Interview";
+                return (
+                  update(draft.id, change) && saved({ ...draft, ...change })
+                );
+              }}
               close={() => open("")}
             />
           ) : modal === "Add interview" ? (

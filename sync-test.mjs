@@ -153,7 +153,7 @@ try {
   assert(readFileSync(await got.path()).equals(bytes));
 
   // removing the file removes it from the account
-  await click("Edit details");
+  await click("Edit");
   await click("Remove cv.bin");
   await click("Save details");
   for (let i = 0; i < 40 && cloud.size; i++) await p.waitForTimeout(50);

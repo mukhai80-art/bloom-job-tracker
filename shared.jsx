@@ -27,24 +27,46 @@ export function relative(day) {
   if (n === -1) return "Yesterday";
   return n > 0 ? "In " + n + " days" : -n + " days ago";
 }
-export const stages = ["Applied", "Interview", "Offer", "Rejected", "Saved"];
+export const stages = [
+  "Applied",
+  "Interview",
+  "Offer",
+  "Done",
+  "Rejected",
+  "Saved",
+];
 export const isInterview = (j) => /interview/i.test(j.action || "");
+
+// Belongs on the Interviews page. A finished one without a date stays there too
+export const hasInterview = (j) =>
+  j.status === "Interview" ||
+  !!j.ivDate ||
+  (j.status === "Done" && !!j.interviewed);
+// Nothing more to do, so its reminders stay quiet
+export const isClosed = (j) =>
+  j.status === "Rejected" || (j.status === "Done" && !hasInterview(j));
+export const statusChange = (j, status) =>
+  status === "Done" && j.status !== "Done"
+    ? { status, doneOn: date(), interviewed: hasInterview(j) }
+    : { status };
 
 // Everything with a date: interviews, follow-ups and other next steps
 export function eventsOf(jobs) {
   return jobs
     .flatMap((j) => [
       j.ivDate &&
-        !(j.status === "Rejected" && j.ivDate >= date()) && {
+        !(j.status === "Rejected" && j.ivDate >= date()) &&
+        !(j.status === "Done" && j.ivDate > date()) && {
           key: j.id + "-interview",
           kind: "Interview",
           title: "Interview",
           day: j.ivDate,
           time: j.ivTime || "",
+          done: j.status === "Done",
           job: j,
         },
       j.next &&
-        j.status !== "Rejected" && {
+        !isClosed(j) && {
           key: j.id + "-next",
           kind: isInterview(j) ? "Interview" : "Follow",
           title: j.action || "Follow up",
@@ -73,20 +95,25 @@ export function webLink(text) {
   }
 }
 
-// The interview's start time has passed
+// Marked as done, or its start time has passed
 export const interviewOver = (j) =>
-  !!j.ivDate && new Date(j.ivDate + "T" + (j.ivTime || "23:59")) < new Date();
+  j.status === "Done"
+    ? hasInterview(j)
+    : !!j.ivDate &&
+      new Date(j.ivDate + "T" + (j.ivTime || "23:59")) < new Date();
+// The day it took place. One marked as done early has no reliable date but that day
+export const heldOn = (j) =>
+  j.ivDate && j.ivDate <= date() ? j.ivDate : j.doneOn || date();
 // It is over and nothing has been sent or planned since
 export const needsThanks = (j) =>
-  j.status === "Interview" &&
+  ["Interview", "Done"].includes(j.status) &&
   interviewOver(j) &&
   !j.next &&
-  !(j.followed >= j.ivDate);
+  !(j.followed >= heldOn(j));
 
 // long: used on interview cards, where there is no "Follow up" heading above it
 export function Remind({ job, open, long }) {
-  if (job.status === "Rejected")
-    return long ? null : <span className="remind">–</span>;
+  if (isClosed(job)) return long ? null : <span className="remind">–</span>;
   const day = job.next,
     late = day && day < date();
   const text = !day

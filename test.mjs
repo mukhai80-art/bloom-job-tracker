@@ -181,7 +181,7 @@ try {
       );
       await tab.close();
       // cancelling drops files that were only picked
-      await click("Edit details");
+      await click("Edit");
       await chooser.setInputFiles(file("later.txt", 20));
       await p.getByText("later.txt").waitFor();
       await click("Cancel");
@@ -210,7 +210,7 @@ try {
       assert.equal(await p.locator(".thanks").count(), 0);
       await click("Change follow-up for Acme");
       await click("Remove");
-      await click("Edit details");
+      await click("Edit");
       await p.fill("[name=ivDate]", day(-1));
       await click("Save details");
       await p.getByText("Interview saved.").waitFor();
@@ -227,10 +227,99 @@ try {
       await click("Set another reminder");
       await click("Set reminder");
       assert.equal((await jobs())[0].next, day(7));
-      await click("Edit details");
+      await click("Edit");
       await p.fill("[name=ivDate]", day(1));
       await click("Save details");
       assert.equal(await p.getByText("Interview saved.").count(), 0);
+
+      // read-only details show everything and change nothing
+      const kept = JSON.stringify(await jobs());
+      await click("View details");
+      const view = p.locator("dialog");
+      assert.equal(await view.locator("input,select,textarea").count(), 0);
+      const all = await view.textContent();
+      for (const t of [
+        "Acme",
+        "Engineer",
+        "2:30 PM",
+        "Sarah",
+        "https://zoom.us/j/123",
+        "Makes rockets <b>",
+        "Bring resume",
+        "Site",
+        "cv.txt",
+        "Met at fair",
+        "Follow up · ",
+        "Last followed up today",
+      ])
+        assert(all.includes(t), t);
+      await view.locator(".primary").click();
+      await click("View Acme");
+      assert.equal(await view.count(), 1);
+      await p.keyboard.press("Escape");
+      assert.equal(JSON.stringify(await jobs()), kept);
+
+      // interview done, before its planned date, and back again
+      const status = p.getByLabel("Status for Acme");
+      await click("Change follow-up for Acme");
+      await click("Remove");
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("bloom-v1"));
+        delete d.jobs[0].followed;
+        localStorage.setItem("bloom-v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await nav("Interviews");
+      await status.selectOption("Done");
+      assert.match(await p.locator(".group h2").textContent(), /^Past/);
+      assert.equal(await p.locator(".thanks").count(), 1);
+      await click("Send a thank-you");
+      assert.match(
+        await p.locator("dialog textarea").inputValue(),
+        /Thank you for speaking with me on/,
+      );
+      await click("Mark as done");
+      assert.equal(await p.locator(".thanks").count(), 0);
+      await p.reload();
+      assert.equal(await p.locator("aside .event").count(), 0);
+      assert.equal(await p.locator(".stats b").nth(2).textContent(), "1");
+      await nav("Interviews");
+      assert.equal(await status.inputValue(), "Done");
+      await status.selectOption("Interview");
+      assert.match(await p.locator(".group h2").textContent(), /^Coming up/);
+      // a new date ahead brings a finished one back
+      await status.selectOption("Done");
+      await click("Edit");
+      await p.fill("[name=ivDate]", day(5));
+      await click("Save details");
+      assert.equal(await status.inputValue(), "Interview");
+      await click("Edit");
+      await p.fill("[name=ivDate]", day(1));
+      await click("Save details");
+
+      // an application without an interview: done means no more reminders
+      await nav("Applications");
+      await click("Add application");
+      await p.fill("[name=company]", "Delta");
+      await p.fill("[name=role]", "Clerk");
+      await p.locator("form .primary").click();
+      await p.getByLabel("Status for Delta").selectOption("Done");
+      assert.equal(
+        await p.getByRole("button", { name: /follow-up for Delta/ }).count(),
+        0,
+      );
+      await p.getByLabel("Filter status").selectOption("Done");
+      assert.equal(await p.locator(".name").count(), 1);
+      await nav("Interviews");
+      assert.equal(await p.locator(".iv").count(), 1);
+      await nav("Applications");
+      await p.getByLabel("Status for Delta").selectOption("Applied");
+      await click("Change follow-up for Delta");
+      await p.keyboard.press("Escape");
+      await p.locator(".name", { hasText: "Delta" }).click();
+      await click("Delete");
+      await click("Confirm");
+      await nav("Interviews");
 
       // add an interview for a company that was never applied to
       await click("Add interview");
@@ -320,6 +409,12 @@ try {
       await cell.locator(".pickday").click({ position: { x: 20, y: 8 } });
       assert.equal(await p.locator(".event").count(), 1);
       await p.locator(".event").click();
+      // opens to read, and can be edited from there
+      assert.equal(
+        await p.locator("dialog").locator("input,select").count(),
+        0,
+      );
+      await p.locator("dialog").getByRole("button", { name: "Edit" }).click();
       assert.equal(await p.inputValue("[name=ivDate]"), day(1));
       await p.keyboard.press("Escape");
       await p.locator(".steps").getByText("Today").click();
