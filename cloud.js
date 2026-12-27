@@ -1,0 +1,232 @@
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCmVLVK74EPQpDNBEYdbTYgHW5j9EZ4y0c",
+  authDomain: "pocket-money-tracker-a8d31.firebaseapp.com",
+  projectId: "pocket-money-tracker-a8d31",
+  storageBucket: "pocket-money-tracker-a8d31.firebasestorage.app",
+  messagingSenderId: "186004389768",
+  appId: "1:186004389768:web:1d249752283e98b18c443d",
+};
+import { useEffect, useState } from "react";
+const sdk = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
+const guestKey = "bloom-v1";
+export function parseBackup(raw) {
+  const d = JSON.parse(raw);
+  const validDate = (s) =>
+    typeof s === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(s) &&
+    Number.isFinite(Date.parse(s));
+  if (
+    typeof d?.name !== "string" ||
+    !d.name.trim() ||
+    !Number.isInteger(d.goal) ||
+    d.goal < 1 ||
+    !Array.isArray(d.jobs) ||
+    new Set(d.jobs.map((j) => j.id)).size !== d.jobs.length ||
+    d.jobs.some(
+      (j) =>
+        !Number.isSafeInteger(j.id) ||
+        typeof j.company !== "string" ||
+        typeof j.role !== "string" ||
+        !validDate(j.day) ||
+        (j.next && !validDate(j.next)) ||
+        !["Applied", "Interview", "Rejected", "Offer", "Saved"].includes(
+          j.status,
+        ) ||
+        ["url", "notes", "action"].some(
+          (k) => j[k] != null && typeof j[k] !== "string",
+        ) ||
+        (j.url && !/^https?:\/\//i.test(j.url)),
+    )
+  )
+    throw Error("Invalid Bloom backup");
+  return d;
+}
+
+export function useAccount() {
+  const [state, update] = useState({
+    user: null,
+    message: "Connecting to Google…",
+  });
+  useEffect(() => {
+    let active = true,
+      stop;
+    const load = (k) => import(/* @vite-ignore */ sdk + k + ".js");
+    Promise.all(["app", "auth", "firestore"].map(load))
+      .then(([app, A, F]) => {
+        if (!active) return;
+        const project = app.initializeApp(FIREBASE_CONFIG, "bloom");
+        const auth = A.getAuth(project),
+          db = F.getFirestore(project);
+        stop = A.onAuthStateChanged(auth, (user) =>
+          update({
+            user,
+            F,
+            db,
+            async toggle() {
+              try {
+                if (user) return await A.signOut(auth);
+                const provider = new A.GoogleAuthProvider();
+                provider.setCustomParameters({ prompt: "select_account" });
+                await A.signInWithPopup(auth, provider);
+              } catch (e) {
+                alert("Google account change failed. " + e.code);
+              }
+            },
+          }),
+        );
+      })
+      .catch(() =>
+        update({
+          user: null,
+          message: "Google unavailable. Reconnect and reload.",
+        }),
+      );
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, []);
+  return state;
+}
+
+export function useTracker({ user, F, db }, initial) {
+  const key = user ? "bloom:account:" + user.uid : guestKey;
+  const empty = {
+    name: user?.displayName?.split(" ")[0] || "Friend",
+    goal: 8,
+    jobs: [],
+  };
+  const [record, set] = useState(() => {
+    const raw = localStorage.getItem(key);
+    if (!user) return { data: raw ? parseBackup(raw) : initial };
+    return raw ? JSON.parse(raw) : { data: empty, revision: 0, dirty: false };
+  });
+  const [remote, receive] = useState(null);
+  const [error, fail] = useState("");
+  const [retry, reconnect] = useState(0);
+  const [pending, send] = useState(false);
+  const [online, network] = useState(navigator.onLine);
+  useEffect(() => {
+    const refresh = () => network(navigator.onLine);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  }, []);
+  function store(next) {
+    try {
+      localStorage.setItem(key, JSON.stringify(user ? next : next.data));
+      set(next);
+      return true;
+    } catch {
+      alert("Unable to save. Check browser storage and try again.");
+      return false;
+    }
+  }
+  useEffect(() => {
+    if (!user) return;
+    return F.onSnapshot(
+      F.doc(db, "bloom", user.uid),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+        try {
+          if (snap.exists()) {
+            const { payload, revision } = snap.data();
+            receive({ data: parseBackup(payload), payload, revision });
+          } else receive({ data: empty, revision: 0 });
+        } catch {
+          fail("Invalid cloud record. Sync paused.");
+        }
+      },
+      (e) =>
+        fail(
+          "Cloud unavailable (" + e.code + "). Changes stay on this device.",
+        ),
+    );
+  }, [user, retry]);
+  const conflict =
+    !pending &&
+    remote &&
+    record.dirty &&
+    remote.revision !== record.revision &&
+    remote.payload !== JSON.stringify(record.data);
+  useEffect(() => {
+    if (!remote || pending || error || !online || conflict) return;
+    const payload = JSON.stringify(record.data);
+    if (!record.dirty || payload === remote.payload) {
+      if (
+        record.dirty ||
+        record.revision !== remote.revision ||
+        (remote.payload && payload !== remote.payload)
+      )
+        store({ data: remote.data, revision: remote.revision, dirty: false });
+      return;
+    }
+    if (new Blob([payload]).size >= 950000) {
+      fail("Cloud size limit reached. Export a backup and shorten your notes.");
+      return;
+    }
+    // Rules only accept the next revision. A stale client must resolve its conflict.
+    const revision = remote.revision + 1;
+    send(true);
+    F.setDoc(F.doc(db, "bloom", user.uid), { payload, revision })
+      .then(() => {
+        receive((prev) =>
+          prev.revision < revision
+            ? { data: record.data, revision, payload }
+            : prev,
+        );
+      })
+      .catch((e) => fail("Upload failed (" + e.code + "). Saved locally."))
+      .finally(() => send(false));
+  }, [record, remote, pending, error, online]);
+  const status = !user
+    ? "Saved in this browser"
+    : !online
+      ? "Offline · saved locally"
+      : conflict
+        ? "Changes on another device"
+        : error ||
+          (!remote
+            ? "Waiting for Firebase…"
+            : pending || record.dirty
+              ? "Saving to Firebase…"
+              : remote.revision
+                ? "Synced with Firebase"
+                : "Ready to sync");
+  function resolve(cloud) {
+    if (
+      !confirm(
+        cloud
+          ? "Replace this local copy with the cloud version?"
+          : "Replace the cloud version with this device’s copy?",
+      )
+    )
+      return;
+    store({
+      data: cloud ? remote.data : record.data,
+      revision: remote.revision,
+      dirty: !cloud,
+    });
+    fail("");
+  }
+  return {
+    data: record.data,
+    status,
+    conflict,
+    resolve,
+    pending,
+    dirty: record.dirty,
+    retry: error
+      ? () => {
+          receive(null);
+          fail("");
+          reconnect((n) => n + 1);
+        }
+      : null,
+    persist: (data) => store({ ...record, data, dirty: !!user }),
+  };
+}

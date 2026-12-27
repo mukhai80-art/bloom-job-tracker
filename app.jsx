@@ -1,3 +1,4 @@
+import { useAccount, useTracker, parseBackup } from "./cloud.js";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -135,9 +136,40 @@ function Logo({ company }) {
   );
 }
 function App() {
-  const [data, set] = useState(
-    () => JSON.parse(localStorage.getItem("bloom-v1")) || initial,
-  );
+  const account = useAccount();
+  return <Tracker key={account.user?.uid || "guest"} cloud={account} />;
+}
+function Tracker({ cloud }) {
+  const { data, status, conflict, resolve, retry, pending, dirty, persist } =
+    useTracker(cloud, initial);
+  const { user, toggle, message } = cloud;
+  const changeAccount = () => {
+    if (
+      user &&
+      dirty &&
+      !confirm(
+        "Unsynced changes will stay on this device until you sign back in. Sign out?",
+      )
+    )
+      return;
+    toggle();
+  };
+  async function restore(file) {
+    if (!file || pending) return;
+    try {
+      const backup = parseBackup(await file.text());
+      if (
+        confirm(
+          "Replace this tracker with the backup" +
+            (user ? " and sync it to " + user.email : "") +
+            "?",
+        )
+      )
+        save(backup);
+    } catch {
+      alert("Select a valid Bloom JSON backup.");
+    }
+  }
   const { jobs, name, goal } = data;
   const [page, go] = useState(0),
     [modal, open] = useState(""),
@@ -173,13 +205,7 @@ function App() {
   );
   function save(changes) {
     const value = { ...data, ...changes };
-    try {
-      localStorage.setItem("bloom-v1", JSON.stringify(value));
-      set(value);
-      open("");
-    } catch {
-      alert("Unable to save. Check browser storage and try again.");
-    }
+    if (persist(value)) open("");
   }
   function navigate(i, status = "All statuses") {
     go(i);
@@ -537,7 +563,7 @@ function App() {
               Clear sample data
             </button>
           )}
-          <span>Saved in this browser</span>
+          <button onClick={account}>{status}</button>
         </footer>
       </main>
       {modal && (
@@ -561,6 +587,7 @@ function App() {
                   : "Remove this application and its calendar event?"}
               </p>
               <button
+                disabled={pending}
                 className="primary"
                 onClick={() =>
                   save({
@@ -574,142 +601,186 @@ function App() {
               </button>
             </div>
           ) : (
-            <form onSubmit={submit}>
-              {["Settings", "Weekly goal"].includes(modal) ? (
-                <>
-                  {modal === "Settings" && (
+            <>
+              {modal === "Settings" && (
+                <div className="sync">
+                  <b>{user?.email || "Sync across devices"}</b>
+                  <span role="status">{message || status}</span>
+                  {toggle && (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={changeAccount}
+                    >
+                      {user ? "Sign out" : "Sign in with Google"}
+                    </button>
+                  )}
+                  {!user && (
+                    <small>
+                      Guest records stay here. Download a backup to transfer
+                      them after sign-in.
+                    </small>
+                  )}
+                  {retry && <button onClick={retry}>Retry connection</button>}
+                  {conflict && (
+                    <>
+                      <button onClick={() => resolve(true)}>
+                        Use cloud copy
+                      </button>
+                      <button onClick={() => resolve(false)}>
+                        Keep device copy
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              <form onSubmit={submit}>
+                {["Settings", "Weekly goal"].includes(modal) ? (
+                  <>
+                    {modal === "Settings" && (
+                      <label>
+                        First name
+                        <input
+                          required
+                          pattern=".*\S.*"
+                          maxLength="20"
+                          name="name"
+                          defaultValue={name}
+                        />
+                      </label>
+                    )}
                     <label>
-                      First name
+                      Application goal for the last 7 days
                       <input
+                        name="goal"
+                        type="number"
+                        required
+                        min="1"
+                        max="500"
+                        defaultValue={goal}
+                      />
+                    </label>
+                    {modal === "Settings" && (
+                      <>
+                        <label>
+                          Restore backup
+                          <input
+                            type="file"
+                            accept=".json"
+                            onChange={(e) => restore(e.target.files[0])}
+                          />
+                        </label>
+                        <a
+                          download="bloom.json"
+                          href={
+                            "data:application/json;charset=utf-8," +
+                            encodeURIComponent(JSON.stringify(data))
+                          }
+                        >
+                          <Download />
+                          Download backup
+                        </a>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      Company
+                      <input
+                        name="company"
+                        pattern=".*\S.*"
+                        required
+                        defaultValue={draft.company}
+                      />
+                    </label>
+                    <label>
+                      Position
+                      <input
+                        name="role"
                         required
                         pattern=".*\S.*"
-                        maxLength="20"
-                        name="name"
-                        defaultValue={name}
+                        defaultValue={draft.role}
                       />
                     </label>
-                  )}
-                  <label>
-                    Application goal for the last 7 days
-                    <input
-                      name="goal"
-                      type="number"
-                      required
-                      min="1"
-                      max="500"
-                      defaultValue={goal}
-                    />
-                  </label>
-                  {modal === "Settings" && (
-                    <a
-                      download="bloom.json"
-                      href={
-                        "data:application/json;charset=utf-8," +
-                        encodeURIComponent(JSON.stringify(data))
-                      }
-                    >
-                      <Download />
-                      Download backup
-                    </a>
-                  )}
-                </>
-              ) : (
-                <>
-                  <label>
-                    Company
-                    <input
-                      name="company"
-                      pattern=".*\S.*"
-                      required
-                      defaultValue={draft.company}
-                    />
-                  </label>
-                  <label>
-                    Position
-                    <input
-                      name="role"
-                      required
-                      pattern=".*\S.*"
-                      defaultValue={draft.role}
-                    />
-                  </label>
-                  <div className="pair">
+                    <div className="pair">
+                      <label>
+                        Status
+                        <select name="status" defaultValue={draft.status}>
+                          {stages.map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Applied / saved date
+                        <input
+                          name="day"
+                          required
+                          type="date"
+                          max={today}
+                          defaultValue={draft.day}
+                        />
+                      </label>
+                    </div>
                     <label>
-                      Status
-                      <select name="status" defaultValue={draft.status}>
-                        {stages.map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Applied / saved date
+                      Job link
                       <input
-                        name="day"
-                        required
-                        type="date"
-                        max={today}
-                        defaultValue={draft.day}
+                        name="url"
+                        type="url"
+                        pattern="https?://.+"
+                        placeholder="https://"
+                        defaultValue={draft.url}
                       />
                     </label>
-                  </div>
-                  <label>
-                    Job link
-                    <input
-                      name="url"
-                      type="url"
-                      pattern="https?://.+"
-                      placeholder="https://"
-                      defaultValue={draft.url}
-                    />
-                  </label>
-                  <div className="pair">
+                    <div className="pair">
+                      <label>
+                        Next step
+                        <input
+                          name="action"
+                          placeholder="Follow up"
+                          defaultValue={draft.action}
+                        />
+                      </label>
+                      <label>
+                        Calendar date
+                        <input
+                          name="next"
+                          type="date"
+                          defaultValue={draft.next}
+                        />
+                      </label>
+                    </div>
                     <label>
-                      Next step
-                      <input
-                        name="action"
-                        placeholder="Follow up"
-                        defaultValue={draft.action}
-                      />
+                      Notes
+                      <textarea name="notes" defaultValue={draft.notes} />
                     </label>
-                    <label>
-                      Calendar date
-                      <input
-                        name="next"
-                        type="date"
-                        defaultValue={draft.next}
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    Notes
-                    <textarea name="notes" defaultValue={draft.notes} />
-                  </label>
-                  {draft.url && (
-                    <a href={draft.url} target="_blank" rel="noreferrer">
-                      Open job posting
-                    </a>
-                  )}
-                </>
-              )}
-              <div className="actions">
-                {modal === "Edit application" && (
-                  <button
-                    type="button"
-                    aria-label="Delete"
-                    onClick={() => open("Delete application?")}
-                  >
-                    <Trash2 />
-                  </button>
+                    {draft.url && (
+                      <a href={draft.url} target="_blank" rel="noreferrer">
+                        Open job posting
+                      </a>
+                    )}
+                  </>
                 )}
-                <button type="button" onClick={() => open("")}>
-                  Cancel
-                </button>
-                <button className="primary">
-                  {modal === "Add application" ? modal : "Save changes"}
-                </button>
-              </div>
-            </form>
+                <div className="actions">
+                  {modal === "Edit application" && (
+                    <button
+                      type="button"
+                      aria-label="Delete"
+                      onClick={() => open("Delete application?")}
+                    >
+                      <Trash2 />
+                    </button>
+                  )}
+                  <button type="button" onClick={() => open("")}>
+                    Cancel
+                  </button>
+                  <button disabled={pending} className="primary">
+                    {modal === "Add application" ? modal : "Save changes"}
+                  </button>
+                </div>
+              </form>
+            </>
           )}
         </dialog>
       )}

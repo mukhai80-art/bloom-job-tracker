@@ -1,19 +1,24 @@
 # Bloom
 
-A personal job application tracker with a rolling seven-day goal, search, status filters and a calendar for interviews and follow-ups.
+A job application tracker with a rolling seven-day goal, search, status filters and a calendar for interviews and follow-ups.
 
-## Start tracking
+## Enable hosting and sync
 
-Open Settings to replace Mia and set a goal. Use Clear sample data at the bottom to remove examples. Editing an example turns it into a personal entry. Add a next step and calendar date to schedule an event. Calendar entries are in-app only. Saved jobs are excluded from submitted counts.
+1. Open [GitHub Pages settings](https://github.com/mukhai80-art/bloom-job-tracker/settings/pages). Choose **Deploy from a branch**, **main**, **/docs** and save. The expected address is https://mukhai80-art.github.io/bloom-job-tracker/.
+2. Open [Firestore Rules](https://console.firebase.google.com/project/pocket-money-tracker-a8d31/firestore/databases/-default-/rules) in the Firebase project used by Workspace Hub. Copy [this additional match block](bloom-rule.txt) inside the existing `match /databases/{database}/documents` block, alongside the workspace and pocket matches. Keep all existing rules. Review for overlapping permissive wildcard rules before publishing. [firestore.rules](firestore.rules) shows how it fits with the version from Workspace Hub. Preserve the Bloom block in future rules deployments from either project.
+3. Confirm Google is enabled under [Authentication providers](https://console.firebase.google.com/project/pocket-money-tracker-a8d31/authentication/providers) and `mukhai80-art.github.io` is an [authorized domain](https://console.firebase.google.com/project/pocket-money-tracker-a8d31/authentication/settings).
+4. Open Settings in Bloom and sign in with Google. Create a test entry, wait for **Synced with Firebase**, then open the site in another browser with the same account and verify the entry appears.
 
-The app stores records locally in the current browser profile and origin. Anyone with access to that profile can read them. Clearing site data removes records. Settings offers a JSON export for safekeeping. There is no import or automatic sync. Local file storage varies by browser, so use the same hosted URL for ongoing tracking.
+## Data and privacy
 
-## GitHub Pages
+Guest mode starts with examples. Clear them from the footer. Signed-in accounts start with an empty tracker. Use Settings to edit your name and goal. Select an application to change its status or schedule an event. Calendar events are in-app only.
 
-The ready-to-host single file is in docs/index.html. Push this project to a new repository. Under Settings → Pages, choose Deploy from a branch, then main and /docs. Only the app and example records belong in the repository. Keep personal exports private.
+To transfer guest records or move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
+
+Bloom uses a named Firebase app and one versioned document at `bloom/{uid}` per Google account, separate from Workspace Hub. Rules restrict access to the matching Google UID and check revision increments. If edits conflict, download a backup and choose which copy to keep in Settings. The upload limit is 950,000 bytes. Local copies remain on this device after sign-out. Clearing browser data removes guest records and unsynced changes. GitHub Pages projects under the same host share a browser origin, so use a trusted browser profile.
 
 ## Development
 
-Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium.
+Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test and node sync-test.mjs. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium. The sync test simulates Firebase. Live sign-in needs the configuration above.
 
-Run npm run build and copy dist/Bloom.html to docs/index.html after changes.
+Run npm run build and copy dist/Bloom.html to docs/index.html after changes. Google sign-in and cloud sync load the Firebase SDK from Google's CDN.

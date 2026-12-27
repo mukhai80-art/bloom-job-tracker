@@ -1,0 +1,15 @@
+    match /bloom/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
+      }
+      function valid() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['revision','payload'])
+          && data.payload is string && data.payload.size() < 950000
+          && data.revision is int;
+      }
+      allow get: if owner();
+      allow create: if owner() && valid() && request.resource.data.revision == 1;
+      allow update: if owner() && valid() && request.resource.data.revision == resource.data.revision + 1;
+    }
