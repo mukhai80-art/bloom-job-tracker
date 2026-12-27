@@ -4,53 +4,232 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
   args: ["--no-sandbox"],
 });
+const day = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+};
 try {
-  for (const width of [1360, 390]) {
-    const p = await browser.newPage({ viewport: { width, height: 920 } });
-    p.setDefaultTimeout(3000);
-    p.on("pageerror", console.error);
-    await p.goto(process.env.TEST_URL || "http://localhost:3000/");
-    const click = (name) =>
-      p.getByRole("button", { name, exact: true }).click();
-    await p.waitForSelector(".hero");
-    await p.evaluate(() => document.fonts.ready);
-    await p.screenshot({ path: "/tmp/" + width + ".png" });
-    assert(
-      await p.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    );
-    assert.match(await p.textContent("h1"), /Hello, Eiyra!/);
-    assert.equal(await p.locator(".row strong, .event").count(), 0);
-    assert.deepEqual(await p.locator(".stats b").allTextContents(), [
-      "0",
-      "0",
-      "0",
-      "0",
-    ]);
-    await click("Add application");
-    await p.fill("[name=company]", "Acme");
-    await p.fill("[name=role]", "Engineer");
-    await p.fill("[name=next]", await p.inputValue("[name=day]"));
-    await p.locator("form .primary").click();
-    await p.reload();
-    await p.getByText("Acme", { exact: false }).first().click();
-    await p.selectOption("[name=status]", "Interview");
-    await click("Save changes");
-    await click("Applications");
-    assert.equal(await p.locator(".badge").textContent(), "Interview");
-    await click("Calendar");
-    await p.locator(".event").click();
-    await click("Delete");
-    await click("Confirm");
-    assert.equal(await p.locator(".event").count(), 0);
-    await click("Settings");
-    await p.fill("[name=name]", "Jo");
-    await click("Save changes");
-    await click("Overview");
-    assert.match(await p.textContent("h1"), /Jo/);
-    console.log(width, "passed");
-  }
+  await Promise.all(
+    [1360, 390].map(async (width) => {
+      const context = await browser.newContext({
+        viewport: { width, height: 920 },
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const p = await context.newPage();
+      p.setDefaultTimeout(4000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.goto(process.env.TEST_URL || "http://localhost:3000/");
+      const click = (name) =>
+        p.getByRole("button", { name, exact: true }).click();
+      const nav = (name) =>
+        p.locator("nav").getByRole("button", { name }).click();
+      const jobs = () =>
+        p.evaluate(() => JSON.parse(localStorage.getItem("bloom-v1")).jobs);
+      const fits = async () =>
+        assert(
+          await p.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      await p.waitForSelector(".hero");
+      await p.evaluate(() => document.fonts.ready);
+      await fits();
+      assert.match(await p.textContent("h1"), /Hello, Eiyra!/);
+      assert.equal(await p.locator(".name, .event").count(), 0);
+      assert.deepEqual(
+        await p.locator(".stats b").allTextContents(),
+        Array(4).fill("0"),
+      );
+
+      // a new application gets a reminder a week later
+      await click("Add application");
+      await p.fill("[name=company]", "Acme");
+      await p.fill("[name=role]", "Engineer");
+      await p.fill("[name=notes]", "Met at fair");
+      assert.equal(await p.inputValue("[name=next]"), day(7));
+      await p.locator("form .primary").click();
+
+      // status straight from the table, kept after a reload
+      await nav("Applications");
+      await p.getByLabel("Status for Acme").selectOption("Offer");
+      assert.equal(await p.locator(".toast").count(), 0);
+      await p.reload();
+      await nav("Applications");
+      assert.equal(await p.getByLabel("Status for Acme").inputValue(), "Offer");
+      assert.equal((await jobs())[0].notes, "Met at fair");
+      await p.getByLabel("Filter status").selectOption("Applied");
+      await p.getByText("No matching applications.").waitFor();
+      await p.getByLabel("Filter status").selectOption("All statuses");
+
+      // follow-up: move, late, copy message, done, again
+      await click("Change follow-up for Acme");
+      await click("Tomorrow");
+      await click("Save");
+      assert.equal((await jobs())[0].next, day(1));
+      await click("Change follow-up for Acme");
+      await p.getByLabel("Remind me on").fill(day(-2));
+      await click("Save");
+      assert.match(await p.locator(".remind.late").textContent(), /^Late · /);
+      await nav("Overview");
+      await p.locator("aside .event.late").click();
+      await click("Copy message");
+      await click("Copied");
+      const text = await p.evaluate(() => navigator.clipboard.readText());
+      assert.match(text, /Engineer position at Acme/);
+      assert.match(text, /Eiyra$/);
+      await click("Mark as done");
+      assert.deepEqual(
+        [(await jobs())[0].next, (await jobs())[0].followed],
+        ["", day(0)],
+      );
+      assert.equal(await p.locator("aside .event").count(), 0);
+      await click("Remind me again in 1 week");
+      assert.match(await p.locator(".lead").textContent(), /followed up today/);
+      await click("Set reminder");
+      assert.equal((await jobs())[0].next, day(7));
+
+      // interview details, links and files
+      await nav("Interviews");
+      await p.getByText("No interviews yet").waitFor();
+      await nav("Applications");
+      await p.getByLabel("Status for Acme").selectOption("Interview");
+      await click("Add details");
+      await p.fill("[name=ivDate]", day(1));
+      await p.fill("[name=ivTime]", "14:30");
+      await p.fill("[name=ivWho]", "Sarah");
+      await p.fill("[name=ivWhere]", "zoom.us/j/123");
+      await p.fill("[name=about]", "Makes rockets <b>");
+      await p.fill("[name=prep]", "Bring resume");
+      await p.getByLabel("Link name").fill("Site");
+      for (const bad of ["javascript:alert(1)", "not a link"]) {
+        await p.getByLabel("Link address").fill(bad);
+        await click("Save details");
+        assert.match(
+          await p.locator(".error").textContent(),
+          /Check this link/,
+        );
+      }
+      await p.getByLabel("Link address").fill("acme.com/careers");
+      const file = (name, size, mimeType = "text/plain") => ({
+        name,
+        mimeType,
+        buffer: Buffer.alloc(size, "a"),
+      });
+      const chooser = p.getByLabel("Add file", { exact: true });
+      await chooser.setInputFiles(file("huge.pdf", 5000001));
+      assert.match(await p.locator(".error").textContent(), /over 5 MB/);
+      await chooser.setInputFiles([file("cv.txt", 1500), file("x.txt", 10)]);
+      await click("Remove x.txt");
+      await click("Save details");
+      const j = (await jobs())[0];
+      assert.equal(j.ivWhere, "https://zoom.us/j/123");
+      assert.deepEqual(j.links, [
+        { name: "Site", url: "https://acme.com/careers" },
+      ]);
+      assert.deepEqual(
+        j.files.map((f) => [f.name, f.size]),
+        [["cv.txt", 1500]],
+      );
+      assert.equal(j.next, day(7));
+      const stored = () =>
+        p.evaluate(
+          () =>
+            new Promise((done) => {
+              const o = indexedDB.open("bloom-files", 1);
+              o.onsuccess = () => {
+                const r = o.result
+                  .transaction("files")
+                  .objectStore("files")
+                  .count();
+                r.onsuccess = () => {
+                  o.result.close();
+                  done(r.result);
+                };
+              };
+            }),
+        );
+      const storedIs = async (n) => {
+        for (let i = 0; i < 30 && (await stored()) !== n; i++)
+          await p.waitForTimeout(50);
+        assert.equal(await stored(), n);
+      };
+      await storedIs(1);
+      await p.reload();
+      await nav("Interviews");
+      await fits();
+      const card = p.locator(".iv");
+      const shown = await card.textContent();
+      for (const t of ["2:30 PM", "Tomorrow", "Sarah", "Makes rockets <b>"])
+        assert(shown.includes(t), t);
+      assert.equal(
+        await card.getByRole("link", { name: "Join" }).getAttribute("href"),
+        "https://zoom.us/j/123",
+      );
+      const popup = p.waitForEvent("popup");
+      await card.getByRole("button", { name: /cv\.txt/ }).click();
+      const tab = await popup;
+      await tab.waitForURL(/^blob:/);
+      assert.equal(
+        await tab.evaluate(() => document.body.innerText.length),
+        1500,
+      );
+      await tab.close();
+      // cancelling drops files that were only picked
+      await click("Edit details");
+      await chooser.setInputFiles(file("later.txt", 20));
+      await p.getByText("later.txt").waitFor();
+      await click("Cancel");
+      await storedIs(1);
+
+      // calendar
+      await nav("Calendar");
+      await fits();
+      const month = (n) => day(n).slice(0, 7);
+      if (month(1) !== month(0)) await click("Next month");
+      const cell = p.locator(".day:not(.other)", {
+        has: p.locator(".InterviewChip"),
+      });
+      assert.equal(await cell.count(), 1);
+      assert.match(await cell.textContent(), /2:30 PM Acme/);
+      await cell.locator(".pickday").click({ position: { x: 20, y: 8 } });
+      assert.equal(await p.locator(".event").count(), 1);
+      await p.locator(".event").click();
+      assert.equal(await p.inputValue("[name=ivDate]"), day(1));
+      await p.keyboard.press("Escape");
+      await p.locator(".steps").getByText("Today").click();
+      await p.getByText("Add application with a reminder here").click();
+      assert.equal(await p.inputValue("[name=next]"), day(0));
+      await p.keyboard.press("Escape");
+
+      // rejected: no more reminders
+      await nav("Applications");
+      await p.getByLabel("Status for Acme").selectOption("Rejected");
+      await nav("Calendar");
+      assert.equal(await p.locator(".chip").count(), 0);
+
+      // deleting removes its files too
+      await nav("Applications");
+      await p.locator(".name").click();
+      await click("Delete");
+      await click("Confirm");
+      await p.getByText("Add your first application").waitFor();
+      await storedIs(0);
+
+      await click("Settings");
+      await p.fill("[name=name]", "Jo");
+      await click("Save changes");
+      await nav("Overview");
+      assert.match(await p.textContent("h1"), /Jo/);
+      assert.deepEqual(errors, []);
+      console.log(width, "passed");
+    }),
+  );
 } finally {
   await browser.close();
 }

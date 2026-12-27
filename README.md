@@ -1,6 +1,6 @@
 # Bloom
 
-A job application tracker with a rolling seven-day goal, search, status filters and a calendar for interviews and follow-ups.
+A job application tracker with a rolling seven-day goal, search, status filters, follow-up reminders, an Interviews page and a calendar.
 
 ## Enable hosting and sync
 
@@ -11,11 +11,11 @@ A job application tracker with a rolling seven-day goal, search, status filters 
 
 ## Data and privacy
 
-The tracker starts empty. Use Settings to edit your name and goal. Select an application to change its status or schedule an event. Calendar events are in-app only.
+The tracker starts empty. Use Settings to edit your name and goal. Change a status or set a follow-up straight from the table. Applications with the Interview status appear on the Interviews page, where you can keep the date, meeting link, company notes, links and files. Calendar events are in-app only.
 
 To transfer guest records or move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
 
-Bloom uses a named Firebase app and one versioned document at `bloom/{uid}` per Google account, separate from Workspace Hub. Rules restrict access to the matching Google UID and check revision increments. If edits conflict, download a backup and choose which copy to keep in Settings. The upload limit is 950,000 bytes. Local copies remain on this device after sign-out. Clearing browser data removes guest records and unsynced changes. GitHub Pages projects under the same host share a browser origin, so use a trusted browser profile.
+Bloom uses a named Firebase app and one versioned document at `bloom/{uid}` per Google account, separate from Workspace Hub. Rules restrict access to the matching Google UID and check revision increments. If edits conflict, download a backup and choose which copy to keep in Settings. The upload limit is 950,000 bytes. Attached files (up to 5 MB each) stay in the browser and, once signed in, are copied to `bloom/{uid}/files` in pieces. They are not part of the JSON backup. Local copies remain on this device after sign-out. Clearing browser data removes guest records and unsynced changes. GitHub Pages projects under the same host share a browser origin, so use a trusted browser profile.
 
 ## Development
 

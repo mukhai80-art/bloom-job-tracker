@@ -6,9 +6,18 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "186004389768",
   appId: "1:186004389768:web:1d249752283e98b18c443d",
 };
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 const sdk = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
 const guestKey = "bloom-v1";
+const interview = [
+  "ivTime",
+  "ivType",
+  "ivWhere",
+  "ivWho",
+  "about",
+  "prep",
+  "followed",
+];
 export function parseBackup(raw) {
   const d = JSON.parse(raw);
   const validDate = (s) =>
@@ -32,10 +41,34 @@ export function parseBackup(raw) {
         !["Applied", "Interview", "Rejected", "Offer", "Saved"].includes(
           j.status,
         ) ||
-        ["url", "notes", "action"].some(
+        (j.ivDate && !validDate(j.ivDate)) ||
+        ["url", "notes", "action", ...interview].some(
           (k) => j[k] != null && typeof j[k] !== "string",
         ) ||
-        (j.url && !/^https?:\/\//i.test(j.url)),
+        (j.url && !/^https?:\/\//i.test(j.url)) ||
+        (j.links != null &&
+          !(
+            Array.isArray(j.links) &&
+            j.links.every(
+              (l) =>
+                typeof l?.name === "string" &&
+                typeof l.url === "string" &&
+                /^https?:\/\//i.test(l.url),
+            )
+          )) ||
+        (j.files != null &&
+          !(
+            Array.isArray(j.files) &&
+            j.files.every(
+              (f) =>
+                /^[\w-]{1,60}$/.test(f?.id) &&
+                typeof f.name === "string" &&
+                typeof f.type === "string" &&
+                Number.isSafeInteger(f.size) &&
+                f.size > 0 &&
+                f.size <= 5000000,
+            )
+          )),
     )
   )
     throw Error("Invalid Bloom backup");
@@ -96,6 +129,8 @@ export function useTracker({ user, F, db }, initial) {
     if (!user) return { data: raw ? parseBackup(raw) : initial };
     return raw ? JSON.parse(raw) : { data: initial, revision: 0, dirty: false };
   });
+  const latest = useRef(record);
+  latest.current = record;
   const [remote, receive] = useState(null);
   const [error, fail] = useState("");
   const [retry, reconnect] = useState(0);
@@ -113,6 +148,7 @@ export function useTracker({ user, F, db }, initial) {
   function store(next) {
     try {
       localStorage.setItem(key, JSON.stringify(user ? next : next.data));
+      latest.current = next;
       set(next);
       return true;
     } catch {
@@ -174,6 +210,9 @@ export function useTracker({ user, F, db }, initial) {
             ? { data: record.data, revision, payload }
             : prev,
         );
+        // Anything changed while saving now builds on the saved version
+        const { data } = latest.current;
+        store({ data, revision, dirty: JSON.stringify(data) !== payload });
       })
       .catch((e) => fail("Upload failed (" + e.code + "). Saved locally."))
       .finally(() => send(false));
@@ -222,6 +261,6 @@ export function useTracker({ user, F, db }, initial) {
           reconnect((n) => n + 1);
         }
       : null,
-    persist: (data) => store({ ...record, data, dirty: !!user }),
+    persist: (data) => store({ ...latest.current, data, dirty: !!user }),
   };
 }

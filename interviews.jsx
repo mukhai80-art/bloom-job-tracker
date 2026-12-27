@@ -1,0 +1,412 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  ExternalLink,
+  FileText,
+  Link2,
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  UserRound,
+  Video,
+  X,
+} from "lucide-react";
+import {
+  Logo,
+  StatusPick,
+  clock,
+  date,
+  fmt,
+  isInterview,
+  relative,
+  webLink,
+} from "./shared.jsx";
+import { MAX_FILE, fileSize, forgetFile, keepFile } from "./files.js";
+
+const kinds = { "Video call": Video, "Phone call": Phone, "In person": MapPin };
+
+function fileNote(file, files) {
+  const state = files.state[file.id];
+  if (state === "sending") return "Uploading…";
+  if (state === "here")
+    return files.signedIn ? "Only on this device" : fileSize(file.size);
+  if (state === "away" && !files.signedIn) return "On another device";
+  return fileSize(file.size);
+}
+
+function Card({ job, edit, change, files }) {
+  const Kind = kinds[job.ivType] || MapPin;
+  const join = /^https?:\/\//i.test(job.ivWhere || "") && webLink(job.ivWhere);
+  const known = job.links?.length || job.files?.length || job.url;
+  return (
+    <section className="iv">
+      <div className="heading">
+        <strong>
+          <Logo company={job.company} />
+          <span>
+            {job.company}
+            <small>{job.role}</small>
+          </span>
+        </strong>
+        <StatusPick job={job} change={change} />
+      </div>
+      <div className={"slot" + (job.ivDate ? "" : " none")}>
+        <CalendarDays />
+        {job.ivDate ? (
+          <span>
+            <b>
+              {fmt(job.ivDate, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              })}
+              {job.ivTime && " · " + clock(job.ivTime)}
+            </b>
+            <small>{relative(job.ivDate)}</small>
+          </span>
+        ) : (
+          <button className="link" onClick={() => edit(job)}>
+            Add the date and time
+          </button>
+        )}
+        {join && (
+          <a className="join" href={join} target="_blank" rel="noreferrer">
+            Join
+          </a>
+        )}
+      </div>
+      {(job.ivType || (job.ivWhere && !join)) && (
+        <div className="fact">
+          <Kind />
+          <span>
+            {[job.ivType, !join && job.ivWhere].filter(Boolean).join(" · ")}
+          </span>
+        </div>
+      )}
+      {job.ivWho && (
+        <div className="fact">
+          <UserRound />
+          <span>{job.ivWho}</span>
+        </div>
+      )}
+      {job.about && (
+        <div className="text">
+          <h3>About the company</h3>
+          <p>{job.about}</p>
+        </div>
+      )}
+      {job.prep && (
+        <div className="text">
+          <h3>To prepare</h3>
+          <p>{job.prep}</p>
+        </div>
+      )}
+      {!!known && (
+        <div className="text">
+          <h3>Links and files</h3>
+          <div className="chips">
+            {job.url && (
+              <a href={job.url} target="_blank" rel="noreferrer">
+                <ExternalLink />
+                Job posting
+              </a>
+            )}
+            {(job.links || []).map((l, i) => (
+              <a key={i} href={l.url} target="_blank" rel="noreferrer">
+                <Link2 />
+                {l.name}
+              </a>
+            ))}
+            {(job.files || []).map((f) => (
+              <button key={f.id} onClick={() => files.open(f)}>
+                <FileText />
+                <span>
+                  {f.name}
+                  <small>{fileNote(f, files)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <button className="link" onClick={() => edit(job)}>
+        <Pencil />
+        {job.about || job.prep || known ? "Edit details" : "Add details"}
+      </button>
+    </section>
+  );
+}
+
+export function Interviews({ jobs, edit, change, files }) {
+  const today = date();
+  const at = (j) => (j.ivDate || "") + (j.ivTime || "");
+  const all = jobs
+    .filter((j) => j.status === "Interview" || j.ivDate)
+    .sort((a, b) => at(a).localeCompare(at(b)));
+  const over = (j) => (j.ivDate && j.ivDate < today) || j.status === "Rejected";
+  const groups = [
+    [
+      "Coming up",
+      [
+        ...all.filter((j) => j.ivDate && !over(j)),
+        ...all.filter((j) => !j.ivDate && !over(j)),
+      ],
+    ],
+    ["Past", all.filter(over).reverse()],
+  ];
+  if (!all.length)
+    return (
+      <section>
+        <h2>No interviews yet</h2>
+        <p>
+          When a company wants to interview you, change its status to Interview.
+          It will show up here, ready for the date, link, notes and files.
+        </p>
+      </section>
+    );
+  return groups.map(
+    ([title, list]) =>
+      !!list.length && (
+        <div key={title} className="group">
+          <h2>
+            {title} <small>{list.length}</small>
+          </h2>
+          <div className="ivs">
+            {list.map((j) => (
+              <Card
+                key={j.id}
+                job={j}
+                edit={edit}
+                change={change}
+                files={files}
+              />
+            ))}
+          </div>
+        </div>
+      ),
+  );
+}
+
+export function InterviewForm({ job, save, close, files }) {
+  const [links, setLinks] = useState(
+    job.links?.length ? job.links : [{ name: "", url: "" }],
+  );
+  const [kept, setKept] = useState(job.files || []);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const fresh = useRef([]),
+    saved = useRef(false);
+  // Files picked but never saved are not left behind in the browser
+  useEffect(
+    () => () => {
+      if (!saved.current) fresh.current.forEach(forgetFile);
+    },
+    [],
+  );
+  const setLink = (i, change) =>
+    setLinks(links.map((l, n) => (n === i ? { ...l, ...change } : l)));
+  async function attach(input) {
+    const picked = [...input.files];
+    input.value = "";
+    const bad = picked.find((f) => f.size > MAX_FILE || !f.size);
+    setError(
+      !bad
+        ? ""
+        : bad.size
+          ? bad.name + " is over 5 MB. Add a link to it instead."
+          : bad.name + " is empty.",
+    );
+    setAdding(true);
+    try {
+      for (const f of picked) {
+        if (f === bad || f.size > MAX_FILE || !f.size) continue;
+        const item = await keepFile(f);
+        fresh.current.push(item.id);
+        setKept((k) => [...k, item]);
+      }
+    } catch {
+      setError(
+        "That file could not be saved. Your browser storage may be full.",
+      );
+    }
+    setAdding(false);
+  }
+  function submit(e) {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    const filled = links.filter((l) => l.url.trim() || l.name.trim());
+    const wrong = filled.find((l) => !webLink(l.url));
+    if (wrong)
+      return setError(
+        "Check this link: " + (wrong.url || wrong.name + " has no address"),
+      );
+    const where = v.ivWhere.trim();
+    const ok = save({
+      ivDate: v.ivDate,
+      ivTime: v.ivTime,
+      ivType: v.ivType,
+      ivWhere:
+        v.ivType !== "In person" && /^[\w-]+(\.[\w-]+)+\//.test(where)
+          ? webLink(where) || where
+          : where,
+      ivWho: v.ivWho.trim(),
+      about: v.about.trim(),
+      prep: v.prep.trim(),
+      links: filled.map((l) => {
+        const url = webLink(l.url);
+        return { name: l.name.trim() || new URL(url).hostname, url };
+      }),
+      files: kept,
+      // an older "Interview" calendar entry becomes this date
+      ...(isInterview(job) && { next: "", action: "" }),
+    });
+    if (!ok) return;
+    saved.current = true;
+    const ids = kept.map((f) => f.id);
+    fresh.current.filter((id) => !ids.includes(id)).forEach(forgetFile);
+    files.remove((job.files || []).filter((f) => !ids.includes(f.id)));
+  }
+  return (
+    <form onSubmit={submit}>
+      <p className="lead">
+        <b>{job.company}</b> · {job.role}
+      </p>
+      <div className="pair">
+        <label>
+          Date
+          <input
+            type="date"
+            name="ivDate"
+            defaultValue={job.ivDate || (isInterview(job) ? job.next : "")}
+          />
+        </label>
+        <label>
+          Time
+          <input type="time" name="ivTime" defaultValue={job.ivTime} />
+        </label>
+      </div>
+      <div className="pair">
+        <label>
+          How
+          <select name="ivType" defaultValue={job.ivType || "Video call"}>
+            {Object.keys(kinds).map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Who you will meet
+          <input name="ivWho" maxLength="120" defaultValue={job.ivWho} />
+        </label>
+      </div>
+      <label>
+        Meeting link or address
+        <input
+          name="ivWhere"
+          maxLength="500"
+          placeholder="https://meet.google.com/… or office address"
+          defaultValue={job.ivWhere}
+        />
+      </label>
+      <label>
+        About the company
+        <textarea
+          name="about"
+          rows="3"
+          placeholder="What they do, size, why you like them"
+          defaultValue={job.about}
+        />
+      </label>
+      <label>
+        To prepare
+        <textarea
+          name="prep"
+          rows="3"
+          placeholder="Questions to ask, things to bring or practise"
+          defaultValue={job.prep}
+        />
+      </label>
+      <fieldset>
+        <legend>Links to know</legend>
+        {links.map((l, i) => (
+          <div className="linkrow" key={i}>
+            <input
+              aria-label="Link name"
+              placeholder="Name"
+              maxLength="60"
+              value={l.name}
+              onChange={(e) => setLink(i, { name: e.target.value })}
+            />
+            <input
+              aria-label="Link address"
+              placeholder="company.com"
+              inputMode="url"
+              value={l.url}
+              onChange={(e) => setLink(i, { url: e.target.value })}
+            />
+            <button
+              type="button"
+              aria-label="Remove link"
+              onClick={() => setLinks(links.filter((_, n) => n !== i))}
+            >
+              <X />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="link"
+          onClick={() => setLinks([...links, { name: "", url: "" }])}
+        >
+          <Plus />
+          Add link
+        </button>
+      </fieldset>
+      <fieldset>
+        <legend>Files to know</legend>
+        {kept.map((f) => (
+          <div className="linkrow file" key={f.id}>
+            <FileText />
+            <span>
+              {f.name}
+              <small>{fileSize(f.size)}</small>
+            </span>
+            <button
+              type="button"
+              aria-label={"Remove " + f.name}
+              onClick={() => setKept(kept.filter((k) => k.id !== f.id))}
+            >
+              <X />
+            </button>
+          </div>
+        ))}
+        <label className="link upload">
+          <Plus />
+          {adding ? "Adding…" : "Add file"}
+          <input
+            type="file"
+            multiple
+            aria-label="Add file"
+            disabled={adding}
+            onChange={(e) => attach(e.target)}
+          />
+        </label>
+        <small>Resume, job description or portfolio, up to 5 MB each.</small>
+      </fieldset>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" onClick={close}>
+          Cancel
+        </button>
+        <button className="primary" disabled={adding}>
+          Save details
+        </button>
+      </div>
+    </form>
+  );
+}
