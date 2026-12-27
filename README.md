@@ -19,12 +19,14 @@ The tracker starts empty. Use Settings to edit your name and goal. Change a stat
 - **No reply:** after 7 quiet days without a reminder, Bloom suggests following up. After two follow-ups, or 45 days, it suggests moving on, which sets the status to Done.
 - **Board:** applications in columns by status. Drag a card, or use its status menu on phones. The choice of table or board is kept per browser.
 
-To transfer guest records or move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
+Signing in moves what was saved in that browser to the account: applications with their rounds and files and, for a new account, the name and goal. They leave the browser's own list only once Firestore has confirmed them. Sample applications stay behind, and so does another version of an application the account already has. After signing out the tracker is empty until the next sign-in.
+
+To move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
 
 Bloom uses a named Firebase app and one versioned document at `bloom/{uid}` per Google account, separate from Workspace Hub. Rules restrict access to the matching Google UID and check revision increments. If edits conflict, download a backup and choose which copy to keep in Settings. The upload limit is 950,000 bytes. Attached files (up to 5 MB each) stay in the browser and, once signed in, are copied to `bloom/{uid}/files` in pieces. They are not part of the JSON backup. Local copies remain on this device after sign-out. Clearing browser data removes guest records and unsynced changes. GitHub Pages projects under the same host share a browser origin, so use a trusted browser profile.
 
 ## Development
 
-Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test (test.mjs and jobs-test.mjs) and node sync-test.mjs. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium. The sync test simulates Firebase. Live sign-in needs the configuration above.
+Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium. The sync and sign-in tests use the pretend Firebase in fake-cloud.mjs. Live sign-in needs the configuration above.
 
 Run npm run build and copy dist/Bloom.html to docs/index.html after changes. Google sign-in and cloud sync load the Firebase SDK from Google's CDN.

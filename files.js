@@ -125,7 +125,8 @@ export function useFiles(cloud, jobs) {
         if (!kept) mark(file.id, "away");
         else if (!user) mark(file.id, "here");
         else if (kept.sent === user.uid) mark(file.id, "sent");
-        else if (refused.current || !navigator.onLine) mark(file.id, "here");
+        else if (!cloud.F || refused.current || !navigator.onLine)
+          mark(file.id, "here");
         else {
           busy.current.add(file.id);
           mark(file.id, "sending");
@@ -182,7 +183,7 @@ export function useFiles(cloud, jobs) {
   function remove(list) {
     for (const file of list || []) {
       forgetFile(file.id);
-      if (user)
+      if (user && cloud.F)
         for (const ref of parts(cloud, file))
           cloud.F.deleteDoc(ref).catch(() => {});
     }

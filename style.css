@@ -862,10 +862,13 @@ legend {
   overflow-wrap: anywhere;
 }
 .toast button {
+  min-width: min-content;
+  overflow-wrap: normal;
   color: #ffb3c6;
   font-weight: 650;
 }
 .toast button:last-child {
+  flex: none;
   color: #b9b9ca;
 }
 /* Interviews */

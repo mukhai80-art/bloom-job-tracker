@@ -8,7 +8,10 @@ const FIREBASE_CONFIG = {
 };
 import { useEffect, useRef, useState } from "react";
 const sdk = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
-const guestKey = "bloom-v1";
+const guestKey = "bloom-v1"; // what is saved without an account
+const accountKey = "bloom:account:";
+const lastKey = "bloom-user"; // who is signed in
+const LIMIT = 950000;
 const round = ["ivTime", "ivType", "ivWhere", "ivWho", "prep"];
 const words = [
   "url",
@@ -96,10 +99,32 @@ export function parseBackup(raw) {
   return d;
 }
 
+function guestRecord() {
+  try {
+    return parseBackup(localStorage.getItem(guestKey));
+  } catch {
+    return null;
+  }
+}
+// After signing out: whether an account used in this browser has applications
+export function inAccount() {
+  try {
+    return Object.keys(localStorage).some(
+      (k) =>
+        k.startsWith(accountKey) &&
+        JSON.parse(localStorage.getItem(k)).data.jobs.length,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function useAccount() {
-  const [state, update] = useState({
-    user: null,
-    message: "Connecting to Google…",
+  // Whoever was signed in sees their own jobs at once, not an empty page
+  // until Google has answered
+  const [state, update] = useState(() => {
+    const uid = localStorage.getItem(lastKey);
+    return { user: uid ? { uid } : null, message: "Connecting to Google…" };
   });
   useEffect(() => {
     let active = true,
@@ -111,7 +136,11 @@ export function useAccount() {
         const project = app.initializeApp(FIREBASE_CONFIG, "bloom");
         const auth = A.getAuth(project),
           db = F.getFirestore(project);
-        stop = A.onAuthStateChanged(auth, (user) =>
+        stop = A.onAuthStateChanged(auth, (user) => {
+          try {
+            if (user) localStorage.setItem(lastKey, user.uid);
+            else localStorage.removeItem(lastKey);
+          } catch {} // only saves the wait next time
           update({
             user,
             F,
@@ -126,14 +155,14 @@ export function useAccount() {
                 alert("Google account change failed. " + e.code);
               }
             },
-          }),
-        );
+          });
+        });
       })
       .catch(() =>
-        update({
-          user: null,
+        update((s) => ({
+          ...s,
           message: "Google unavailable. Reconnect and reload.",
-        }),
+        })),
       );
     return () => {
       active = false;
@@ -143,8 +172,8 @@ export function useAccount() {
   return state;
 }
 
-export function useTracker({ user, F, db }, initial) {
-  const key = user ? "bloom:account:" + user.uid : guestKey;
+export function useTracker({ user, F, db, message }, initial, notify) {
+  const key = user ? accountKey + user.uid : guestKey;
   const [record, set] = useState(() => {
     const raw = localStorage.getItem(key);
     if (!user) return { data: raw ? parseBackup(raw) : initial };
@@ -156,6 +185,8 @@ export function useTracker({ user, F, db }, initial) {
   const [error, fail] = useState("");
   const [retry, reconnect] = useState(0);
   const [pending, send] = useState(false);
+  const busy = useRef(false); // the same, but right at once
+  const [settled, settle] = useState(false); // seen what the account and this browser have
   const [online, network] = useState(navigator.onLine);
   useEffect(() => {
     const refresh = () => network(navigator.onLine);
@@ -178,7 +209,7 @@ export function useTracker({ user, F, db }, initial) {
     }
   }
   useEffect(() => {
-    if (!user) return;
+    if (!user || !F) return;
     return F.onSnapshot(
       F.doc(db, "bloom", user.uid),
       { includeMetadataChanges: true },
@@ -205,8 +236,29 @@ export function useTracker({ user, F, db }, initial) {
     record.dirty &&
     remote.revision !== record.revision &&
     remote.payload !== JSON.stringify(record.data);
+  // Rules only accept the next revision. A stale client must resolve its conflict.
+  async function upload(data, saved) {
+    const payload = JSON.stringify(data),
+      revision = remote.revision + 1;
+    busy.current = true;
+    send(true);
+    try {
+      await F.setDoc(F.doc(db, "bloom", user.uid), { payload, revision });
+      receive((prev) =>
+        prev?.revision >= revision ? prev : { data, revision, payload },
+      );
+      saved(revision);
+      return true;
+    } catch (e) {
+      fail("Upload failed (" + e.code + "). Saved locally.");
+    } finally {
+      busy.current = false;
+      send(false);
+    }
+  }
   useEffect(() => {
-    if (!remote || pending || error || !online || conflict) return;
+    if (!remote || pending || busy.current || error || !online || conflict)
+      return;
     const payload = JSON.stringify(record.data);
     if (!record.dirty || payload === remote.payload) {
       if (
@@ -217,27 +269,99 @@ export function useTracker({ user, F, db }, initial) {
         store({ data: remote.data, revision: remote.revision, dirty: false });
       return;
     }
-    if (new Blob([payload]).size >= 950000) {
+    if (new Blob([payload]).size >= LIMIT) {
       fail("Cloud size limit reached. Export a backup and shorten your notes.");
       return;
     }
-    // Rules only accept the next revision. A stale client must resolve its conflict.
-    const revision = remote.revision + 1;
-    send(true);
-    F.setDoc(F.doc(db, "bloom", user.uid), { payload, revision })
-      .then(() => {
-        receive((prev) =>
-          prev.revision < revision
-            ? { data: record.data, revision, payload }
-            : prev,
-        );
-        // Anything changed while saving now builds on the saved version
-        const { data } = latest.current;
-        store({ data, revision, dirty: JSON.stringify(data) !== payload });
-      })
-      .catch((e) => fail("Upload failed (" + e.code + "). Saved locally."))
-      .finally(() => send(false));
+    upload(record.data, (revision) => {
+      // Anything changed while saving now builds on the saved version
+      const { data } = latest.current;
+      store({ data, revision, dirty: JSON.stringify(data) !== payload });
+    });
   }, [record, remote, pending, error, online]);
+
+  // Jobs saved before signing in move to the account. They leave this browser's
+  // own list only once the cloud has them, so a lost connection can't lose them
+  const synced =
+    !!remote &&
+    !pending &&
+    !error &&
+    online &&
+    !record.dirty &&
+    record.revision === remote.revision;
+  useEffect(() => {
+    if (!synced) return;
+    let stale = false;
+    async function move() {
+      if (stale || latest.current !== record) return; // it runs again after a change
+      const guest = guestRecord();
+      if (guest?.jobs.length || (guest && !remote.revision)) await add(guest);
+      settle(true);
+    }
+    async function add(guest) {
+      // Samples stay behind, and so does another version of a job the account has
+      const join = (d) => ({
+        ...d,
+        // A new account also takes the name and goal
+        ...(!remote.revision &&
+          d.name === initial.name &&
+          d.goal === initial.goal && { name: guest.name, goal: guest.goal }),
+        jobs: [
+          ...guest.jobs.filter(
+            (j) => !j.sample && !d.jobs.some((k) => k.id === j.id),
+          ),
+          ...d.jobs,
+        ],
+      });
+      const data = join(record.data),
+        payload = JSON.stringify(data),
+        count = data.jobs.length - record.data.jobs.length;
+      const clear = () => {
+        const there = new Set(data.jobs.map((j) => JSON.stringify(j)));
+        const left = guestRecord() || guest;
+        const jobs = left.jobs.filter((j) => !there.has(JSON.stringify(j)));
+        // With nothing left, the name goes too, or the next person would get it
+        if (jobs.length)
+          localStorage.setItem(guestKey, JSON.stringify({ ...left, jobs }));
+        else localStorage.removeItem(guestKey);
+      };
+      if (payload === JSON.stringify(record.data)) return clear();
+      const fits = new Blob([payload]).size < LIMIT;
+      if (!fits && settled) return; // already told
+      const ok =
+        fits &&
+        (await upload(data, (revision) => {
+          clear();
+          const late = join(latest.current.data);
+          store({
+            data: late,
+            revision,
+            dirty: JSON.stringify(late) !== payload,
+          });
+        }));
+      if (!count) return;
+      if (ok)
+        notify(
+          (count > 1 ? count + " applications" : "1 application") +
+            " moved to your Google account.",
+          true,
+        );
+      else
+        notify(
+          (fits
+            ? "Your applications couldn’t move to your account yet."
+            : "Your account has no room for these applications.") +
+            " They are still saved in this browser.",
+        );
+    }
+    // Two open tabs take turns
+    if (navigator.locks) navigator.locks.request("bloom-move", move);
+    else move();
+    return () => {
+      stale = true;
+    };
+  }, [synced, record, remote]);
+  const loading = "Loading your applications…";
   const status = !user
     ? "Saved in this browser"
     : !online
@@ -246,7 +370,7 @@ export function useTracker({ user, F, db }, initial) {
         ? "Changes on another device"
         : error ||
           (!remote
-            ? "Waiting for Firebase…"
+            ? message || loading
             : pending || record.dirty
               ? "Saving to Firebase…"
               : remote.revision
@@ -272,6 +396,13 @@ export function useTracker({ user, F, db }, initial) {
     data: record.data,
     now: () => latest.current.data, // also right in buttons drawn before the last change
     status,
+    // What to say in an empty list until it is certain that it is empty
+    note:
+      !user || settled
+        ? ""
+        : remote && online && !error && !conflict
+          ? loading
+          : status,
     conflict,
     resolve,
     pending,

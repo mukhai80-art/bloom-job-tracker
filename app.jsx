@@ -1,4 +1,4 @@
-import { useAccount, useTracker, parseBackup } from "./cloud.js";
+import { inAccount, parseBackup, useAccount, useTracker } from "./cloud.js";
 import React, { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -60,13 +60,18 @@ function Tracker({ cloud }) {
     data,
     now,
     status,
+    note,
     conflict,
     resolve,
     retry,
     pending,
     dirty,
     persist,
-  } = useTracker(cloud, initial);
+  } = useTracker(cloud, initial, (text, moved) =>
+    tell(text, moved ? "View" : "Settings", () =>
+      moved ? navigate(1) : open("Settings"),
+    ),
+  );
   const { user, toggle, message } = cloud;
   const changeAccount = () => {
     if (
@@ -86,7 +91,7 @@ function Tracker({ cloud }) {
       if (
         confirm(
           "Replace this tracker with the backup" +
-            (user ? " and sync it to " + user.email : "") +
+            (user?.email ? " and sync it to " + user.email : "") +
             "?",
         )
       )
@@ -363,6 +368,21 @@ function Tracker({ cloud }) {
       </div>
     </div>
   );
+  const elsewhere = !user && !jobs.length && inAccount(); // signed out
+  const nothing = (
+    <p>
+      {jobs.length
+        ? "No matching applications."
+        : elsewhere
+          ? "Your applications are in your Google account. "
+          : note || "Add your first application to start tracking."}
+      {elsewhere && toggle && (
+        <button className="link" onClick={toggle}>
+          Sign in to see them
+        </button>
+      )}
+    </p>
+  );
   const list = (
     <section className={"list" + (page ? " full" : "")}>
       {page ? (
@@ -416,13 +436,7 @@ function Tracker({ cloud }) {
           </div>
         );
       })}
-      {!visible.length && (
-        <p>
-          {jobs.length
-            ? "No matching applications."
-            : "Add your first application to start tracking."}
-        </p>
-      )}
+      {!visible.length && nothing}
     </section>
   );
   const account = () => open("Settings");
@@ -635,13 +649,7 @@ function Tracker({ cloud }) {
             {page === 1 && board && (
               <>
                 {tools}
-                {!found.length && (
-                  <p>
-                    {jobs.length
-                      ? "No matching applications."
-                      : "Add your first application to start tracking."}
-                  </p>
-                )}
+                {!found.length && nothing}
                 <Board
                   jobs={found}
                   open={job}
@@ -818,8 +826,8 @@ function Tracker({ cloud }) {
                   )}
                   {!user && (
                     <small>
-                      Guest records stay here. Download a backup to transfer
-                      them after sign-in.
+                      See your applications on all your devices. What you saved
+                      in this browser moves to your account.
                     </small>
                   )}
                   {retry && <button onClick={retry}>Retry connection</button>}
