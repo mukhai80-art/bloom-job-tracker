@@ -16,27 +16,37 @@ import {
   Pencil,
   X,
   Search,
-  Trash2,
   Download,
+  Kanban,
+  List,
 } from "lucide-react";
 import {
   Agenda,
+  Extra,
   Logo,
   Remind,
   StatusPick,
+  addRound,
+  current,
   date,
   eventsOf,
   fmt,
+  followsOf,
   hasInterview,
   isInterview,
   needsThanks,
+  noReply,
+  roundsOf,
+  setRounds,
   stages,
   statusChange,
 } from "./shared.jsx";
+import { ApplicationForm } from "./application.jsx";
+import { Board } from "./board.jsx";
 import { Calendar } from "./calendar.jsx";
 import { FollowUp } from "./followup.jsx";
 import { InterviewForm, Interviews, InterviewView } from "./interviews.jsx";
-import { useFiles } from "./files.js";
+import { filesOf, useFiles } from "./files.js";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 
@@ -46,8 +56,17 @@ function App() {
   return <Tracker key={account.user?.uid || "guest"} cloud={account} />;
 }
 function Tracker({ cloud }) {
-  const { data, status, conflict, resolve, retry, pending, dirty, persist } =
-    useTracker(cloud, initial);
+  const {
+    data,
+    now,
+    status,
+    conflict,
+    resolve,
+    retry,
+    pending,
+    dirty,
+    persist,
+  } = useTracker(cloud, initial);
   const { user, toggle, message } = cloud;
   const changeAccount = () => {
     if (
@@ -76,14 +95,18 @@ function Tracker({ cloud }) {
       alert("Select a valid Bloom JSON backup.");
     }
   }
-  const { jobs, name, goal } = data;
+  const { name, goal } = data;
+  // Each with its next or last interview round on top. Only for showing:
+  // changes are made to now().jobs, the saved list
+  const jobs = data.jobs.map(current);
   const [page, go] = useState(0),
     [modal, open] = useState(""),
     [draft, edit] = useState({}),
     [filter, choose] = useState("All statuses"),
     [query, search] = useState(""),
+    [board, setBoard] = useState(false),
     [toast, say] = useState(null);
-  const files = useFiles(cloud, jobs);
+  const files = useFiles(cloud, data.jobs);
   const hide = useRef();
   function tell(text, label, act) {
     clearTimeout(hide.current);
@@ -96,102 +119,171 @@ function Tracker({ cloud }) {
     week = applied.filter((j) => j.day >= date(-6) && j.day <= today).length,
     percent = Math.round((100 * week) / goal);
   const titles = ["Overview", "Applications", "Interviews", "Calendar"];
-  const visible = jobs
+  const found = jobs
     .filter(
       (j) =>
         !page ||
-        ((filter === "All statuses" ||
-          filter === j.status ||
-          (filter === "Submitted" && submitted(j))) &&
-          (j.company + " " + j.role)
-            .toLowerCase()
-            .includes(query.trim().toLowerCase())),
+        (j.company + " " + j.role)
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
     )
     .sort((a, b) => b.day.localeCompare(a.day));
+  const visible = found.filter(
+    (j) =>
+      !page ||
+      filter === "All statuses" ||
+      filter === j.status ||
+      (filter === "Submitted" && submitted(j)) ||
+      (filter === "No reply" && noReply(j)?.due),
+  );
+  const silent = jobs
+    .filter((j) => noReply(j)?.due)
+    .sort((a, b) => noReply(b).days - noReply(a).days);
   const events = eventsOf(jobs);
   // Late follow-ups stay on the list until they are done
   const upcoming = events.filter((e) => !e.done && (e.late || e.day >= today));
   function save(changes) {
-    const value = { ...data, ...changes };
-    const ok = persist(value);
+    const ok = persist({ ...now(), ...changes });
     if (ok) open("");
     return ok;
   }
+  // Files are deleted once no job uses them any more
+  function saveJobs(list) {
+    const before = filesOf(now().jobs);
+    if (!save({ jobs: list })) return false;
+    const used = new Set(filesOf(list).map((f) => f.id));
+    files.remove(before.filter((f) => !used.has(f.id)));
+    return true;
+  }
+  const stored = (j) => now().jobs.find((x) => x.id === j.id);
   const update = (id, change) =>
-    save({ jobs: jobs.map((j) => (j.id === id ? { ...j, ...change } : j)) });
+    saveJobs(now().jobs.map((j) => (j.id === id ? { ...j, ...change } : j)));
   function show(name, j) {
     edit(j);
     open(name);
   }
   function setStatus(j, status) {
-    const change = statusChange(j, status),
-      now = { ...j, ...change };
+    if (status === j.status) return;
+    const change = statusChange(j, status);
     if (!update(j.id, change)) return;
-    if (status === "Interview" && !j.ivDate)
+    const after = current({ ...j, ...change });
+    if (status === "Interview" && !after.ivDate)
       tell(j.company + " wants to interview you!", "Add details", () =>
-        editInterview(now),
+        editInterview(after),
       );
-    else if (status === "Done" && needsThanks(now))
-      tell("Interview done.", "Send a thank-you", () => followUp(now));
+    else if (status === "Done" && needsThanks(after))
+      tell("Interview done.", "Send a thank-you", () => followUp(after));
+    else if (change.day)
+      tell("Applied to " + j.company + " today.", "Undo", () =>
+        update(j.id, { status: j.status, day: j.day }),
+      );
     else say(null);
   }
+  function moveOn(j) {
+    const { status, doneOn, interviewed } = j;
+    if (update(j.id, statusChange(j, "Done")))
+      tell("Moved on from " + j.company + ".", "Undo", () =>
+        update(j.id, { status, doneOn, interviewed }),
+      );
+  }
   // After saving a date, offer a reminder for once the interview is over
-  function saved(j) {
+  function saved(item) {
+    const j = current(item);
     if (j.ivDate && !j.next && j.status === "Interview")
       tell("Interview saved.", "Set a follow-up", () => followUp(j));
     return true;
   }
   // For an earlier application, or for a company that isn't on the list yet
-  function addInterview(details, target) {
-    const j = jobs.find((x) => x.id === target.id);
+  function addInterview(round, { about, links = [], files = [] }, target) {
+    const j = stored(target);
     if (!j) {
       const item = {
         ...target,
-        ...details,
+        about,
+        links,
+        files,
+        rounds: [{ rid: "first", ...round }],
         id: Date.now(),
         status: "Interview",
         day: today,
         direct: true,
       };
-      return save({ jobs: [item, ...jobs] }) && saved(item);
+      return saveJobs([item, ...now().jobs]) && saved(item);
     }
+    const older = isInterview(j);
     const change = {
+      ...addRound(
+        j,
+        older ? { ...round, ivDate: round.ivDate || j.next } : round,
+      ),
       // blank boxes don't wipe what was already saved
-      ...Object.fromEntries(Object.entries(details).filter(([, v]) => v)),
-      status: "Interview",
-      links: [...(j.links || []), ...details.links],
-      files: [...(j.files || []), ...details.files],
+      about: about || j.about,
+      links: [...(j.links || []), ...links],
+      files: [...(j.files || []), ...files],
+      ...(older && { next: "", action: "" }),
     };
-    if (isInterview(j)) {
-      change.ivDate ||= j.next;
-      change.next = change.action = "";
-    }
+    return update(j.id, change) && saved({ ...j, ...change });
+  }
+  function editRound(round, shared) {
+    const j = stored(draft) || draft;
+    // a new date ahead means another interview is coming
+    const again = round.ivDate !== draft.ivDate && round.ivDate >= today;
+    const change = {
+      ...shared,
+      ...setRounds(
+        roundsOf(j).map((r) =>
+          r.rid === draft.rid
+            ? { ...r, ...round, ...(again && { over: undefined }) }
+            : r,
+        ),
+      ),
+      ...(again && j.status === "Done" && statusChange(j, "Interview")),
+    };
     return update(j.id, change) && saved({ ...j, ...change });
   }
   function followed(j) {
-    const done = { followed: today, next: "", action: "" };
+    const done = {
+      followed: today,
+      follows: Math.max(1, followsOf(j) + (j.followed === today ? 0 : 1)),
+      next: "",
+      action: "",
+    };
     if (update(j.id, done))
       tell("Follow-up done.", "Set another reminder", () =>
         show("Follow up", { ...j, ...done }),
       );
   }
   const pick = (e) =>
-    show(e.kind === "Interview" ? "Interview details" : "Follow up", e.job);
+    e.kind === "Closing"
+      ? job(e.job)
+      : show(e.kind === "Interview" ? "Interview details" : "Follow up", e.job);
   const editInterview = (j) => show("Edit interview", j);
   function navigate(i, status = "All statuses") {
     go(i);
     choose(status);
     search("");
     say(null);
+    // A list picked on the Overview is always shown as a table
+    setBoard(
+      status === "All statuses" && localStorage.getItem("bloom-view") === "1",
+    );
+  }
+  function lay(out) {
+    setBoard(out);
+    try {
+      localStorage.setItem("bloom-view", out ? "1" : "");
+    } catch {} // only a preference
   }
   function job(j) {
+    if (j?.id) show("Edit application", j);
     // A new application comes with a reminder one week later
-    show(j?.id ? "Edit application" : "Add application", {
-      day: today,
-      status: "Applied",
-      next: date(7),
-      ...j,
-    });
+    else
+      show("Add application", {
+        day: today,
+        status: "Applied",
+        next: date(7),
+        ...j,
+      });
   }
   function submit(e) {
     e.preventDefault();
@@ -200,30 +292,26 @@ function Tracker({ cloud }) {
       save({ name: values.name.trim(), goal: Number(values.goal) });
       return;
     }
-    if (modal === "Weekly goal") {
-      save({ goal: Number(values.goal) });
-      return;
+    save({ goal: Number(values.goal) });
+  }
+  function saveApplication(change) {
+    if (draft.id) {
+      const all = { ...statusChange(draft, change.status), ...change };
+      if (!update(draft.id, all)) return false;
+      // back to the message the contact person was needed for
+      if (draft.focus)
+        followUp(current({ ...draft, ...all, focus: undefined }));
+      return true;
     }
-    const change = {
-      ...values,
-      role: values.role.trim(),
-      company: values.company.trim(),
-      action: values.action.trim(),
-      sample: undefined,
-    };
-    if (draft.id)
-      return update(draft.id, {
-        ...change,
-        ...statusChange(draft, change.status),
-      });
     const item = { ...change, id: Date.now() };
-    if (!save({ jobs: [item, ...jobs] })) return;
+    if (!saveJobs([item, ...now().jobs])) return false;
     choose("All statuses");
     search("");
     if (item.status === "Interview")
       tell(item.company + " added.", "Add interview details", () =>
-        editInterview(item),
+        editInterview(current(item)),
       );
+    return true;
   }
   const add = (
     <button
@@ -235,39 +323,58 @@ function Tracker({ cloud }) {
     </button>
   );
   const followUp = (j) => show("Follow up", j);
+  const tools = (
+    <div className="heading tools">
+      <label className="search">
+        <Search />
+        <input
+          type="search"
+          placeholder="Search company or role"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      </label>
+      {!board && (
+        <select
+          aria-label="Filter status"
+          value={filter}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {["All statuses", "Submitted", "No reply", ...stages].map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      )}
+      <div className="switch" role="group" aria-label="Show as">
+        {[
+          ["Table", List],
+          ["Board", Kanban],
+        ].map(([label, Icon], i) => (
+          <button
+            key={label}
+            aria-pressed={board === !!i}
+            className={board === !!i ? "active" : ""}
+            onClick={() => lay(!!i)}
+          >
+            <Icon />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
   const list = (
     <section className={"list" + (page ? " full" : "")}>
-      <div className="heading">
-        {!page ? (
-          <>
-            <h2>Recent applications</h2>
-            <button className="link" onClick={() => navigate(1)}>
-              View all <ArrowRight />
-            </button>
-          </>
-        ) : (
-          <>
-            <label className="search">
-              <Search />
-              <input
-                type="search"
-                placeholder="Search company or role"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-            </label>
-            <select
-              aria-label="Filter status"
-              value={filter}
-              onChange={(e) => choose(e.target.value)}
-            >
-              {["All statuses", "Submitted", ...stages].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </>
-        )}
-      </div>
+      {page ? (
+        tools
+      ) : (
+        <div className="heading">
+          <h2>Recent applications</h2>
+          <button className="link" onClick={() => navigate(1)}>
+            View all <ArrowRight />
+          </button>
+        </div>
+      )}
       <div className="row labels">
         <span>Company</span>
         <span>Position</span>
@@ -275,25 +382,40 @@ function Tracker({ cloud }) {
         {!!page && <span>Follow up</span>}
         <span>Date</span>
       </div>
-      {visible.slice(0, page ? undefined : 5).map((j) => (
-        <div className="row" key={j.id}>
-          <button className="name" onClick={() => job(j)}>
-            <Logo company={j.company} />
-            {j.company}
-          </button>
-          <span className="role">{j.role}</span>
-          <StatusPick job={j} change={setStatus} />
-          {!!page && <Remind job={j} open={followUp} />}
-          <span className="on">{fmt(j.day)}</span>
-          <button
-            className="open"
-            aria-label={"Edit " + j.company}
-            onClick={() => job(j)}
-          >
-            <ChevronRight />
-          </button>
-        </div>
-      ))}
+      {visible.slice(0, page ? undefined : 5).map((j) => {
+        const quiet = noReply(j);
+        return (
+          <div className="row" key={j.id}>
+            <button className="name" onClick={() => job(j)}>
+              <Logo company={j.company} />
+              {j.company}
+            </button>
+            <span className="role">
+              {j.role}
+              {!!page && <Extra job={j} />}
+            </span>
+            <StatusPick job={j} change={setStatus} />
+            {!!page && (
+              <span className="next">
+                <Remind job={j} open={followUp} />
+                {quiet && (
+                  <small className={quiet.due ? "quiet" : ""}>
+                    {quiet.text}
+                  </small>
+                )}
+              </span>
+            )}
+            <span className="on">{fmt(j.day)}</span>
+            <button
+              className="open"
+              aria-label={"Edit " + j.company}
+              onClick={() => job(j)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        );
+      })}
       {!visible.length && (
         <p>
           {jobs.length
@@ -450,6 +572,47 @@ function Tracker({ cloud }) {
                     </div>
                   </div>
                 </section>
+                {!!silent.length && (
+                  <section>
+                    <div className="heading">
+                      <h2>No reply yet</h2>
+                      {silent.length > 3 && (
+                        <button
+                          className="link"
+                          onClick={() => navigate(1, "No reply")}
+                        >
+                          View all {silent.length} <ArrowRight />
+                        </button>
+                      )}
+                    </div>
+                    {silent.slice(0, 3).map((j) => {
+                      const { since, moveOn: enough } = noReply(j);
+                      return (
+                        <div className="nudge" key={j.id}>
+                          <button className="who" onClick={() => followUp(j)}>
+                            <strong>
+                              <Logo company={j.company} />
+                              <span>
+                                {j.company}
+                                <small>{since}</small>
+                              </span>
+                            </strong>
+                          </button>
+                          <button
+                            className="link"
+                            aria-label={
+                              (enough ? "Move on from " : "Follow up with ") +
+                              j.company
+                            }
+                            onClick={() => (enough ? moveOn : followUp)(j)}
+                          >
+                            {enough ? "Move on" : "Follow up"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </section>
+                )}
                 <section>
                   <div className="heading">
                     <h2>Upcoming</h2>
@@ -468,7 +631,25 @@ function Tracker({ cloud }) {
               <h1>{titles[page]}</h1>
               {add}
             </div>
-            {page === 1 && list}
+            {page === 1 && !board && list}
+            {page === 1 && board && (
+              <>
+                {tools}
+                {!found.length && (
+                  <p>
+                    {jobs.length
+                      ? "No matching applications."
+                      : "Add your first application to start tracking."}
+                  </p>
+                )}
+                <Board
+                  jobs={found}
+                  open={job}
+                  change={setStatus}
+                  followUp={followUp}
+                />
+              </>
+            )}
             {page === 2 && (
               <Interviews
                 jobs={jobs}
@@ -476,6 +657,13 @@ function Tracker({ cloud }) {
                 edit={editInterview}
                 change={setStatus}
                 followUp={followUp}
+                addRound={(j) =>
+                  show("Add round", {
+                    id: j.id,
+                    company: j.company,
+                    role: j.role,
+                  })
+                }
                 files={files}
               />
             )}
@@ -530,25 +718,27 @@ function Tracker({ cloud }) {
             <InterviewView
               job={draft}
               files={files}
-              edit={() => editInterview(draft)}
+              edit={editInterview}
               close={() => open("")}
             />
           ) : modal === "Edit interview" ? (
             <InterviewForm
               job={draft}
               files={files}
-              save={(change) => {
-                // a new date ahead means another interview is coming
-                if (
-                  draft.status === "Done" &&
-                  change.ivDate !== draft.ivDate &&
-                  change.ivDate >= today
-                )
-                  change.status = "Interview";
-                return (
-                  update(draft.id, change) && saved({ ...draft, ...change })
-                );
-              }}
+              save={editRound}
+              remove={
+                draft.rounds.length > 1
+                  ? () => open("Remove this round?")
+                  : undefined
+              }
+              close={() => open("")}
+            />
+          ) : modal === "Add round" ? (
+            <InterviewForm
+              round
+              job={draft}
+              files={files}
+              save={(round) => addInterview(round, {}, draft)}
               close={() => open("")}
             />
           ) : modal === "Add interview" ? (
@@ -565,28 +755,52 @@ function Tracker({ cloud }) {
               name={name}
               save={(change) => update(draft.id, change)}
               done={() => followed(draft)}
+              moveOn={() => moveOn(draft)}
+              addContact={() => job({ ...draft, focus: "contact" })}
             />
           ) : modal.endsWith("?") ? (
             <div>
               <p>
                 {modal.startsWith("Clear")
                   ? "Remove sample applications and keep your own entries?"
-                  : "Remove this application with its reminders, interview details and files?"}
+                  : modal.startsWith("Remove")
+                    ? "Its date, people and notes will be deleted. The other rounds stay."
+                    : "Remove this application with its reminders, interview details and files?"}
               </p>
               <button
                 className="primary"
                 onClick={() => {
-                  const gone = (j) =>
-                    modal.startsWith("Clear") ? j.sample : j.id === draft.id;
-                  if (save({ jobs: jobs.filter((j) => !gone(j)) }))
-                    files.remove(
-                      jobs.filter(gone).flatMap((j) => j.files || []),
+                  if (modal.startsWith("Remove"))
+                    update(
+                      draft.id,
+                      setRounds(
+                        roundsOf(stored(draft) || draft).filter(
+                          (r) => r.rid !== draft.rid,
+                        ),
+                      ),
+                    );
+                  else
+                    saveJobs(
+                      now().jobs.filter((j) =>
+                        modal.startsWith("Clear")
+                          ? !j.sample
+                          : j.id !== draft.id,
+                      ),
                     );
                 }}
               >
                 Confirm
               </button>
             </div>
+          ) : modal.endsWith("application") ? (
+            <ApplicationForm
+              job={draft}
+              jobs={jobs}
+              files={files}
+              save={saveApplication}
+              remove={() => open("Delete application?")}
+              close={() => open("")}
+            />
           ) : (
             <>
               {modal === "Settings" && (
@@ -622,156 +836,56 @@ function Tracker({ cloud }) {
                 </div>
               )}
               <form onSubmit={submit}>
-                {["Settings", "Weekly goal"].includes(modal) ? (
-                  <>
-                    {modal === "Settings" && (
-                      <label>
-                        First name
-                        <input
-                          required
-                          pattern=".*\S.*"
-                          maxLength="20"
-                          name="name"
-                          defaultValue={name}
-                        />
-                      </label>
-                    )}
-                    <label>
-                      Application goal for the last 7 days
-                      <input
-                        name="goal"
-                        type="number"
-                        required
-                        min="1"
-                        max="500"
-                        defaultValue={goal}
-                      />
-                    </label>
-                    {modal === "Settings" && (
-                      <>
-                        <label>
-                          Restore backup
-                          <input
-                            type="file"
-                            accept=".json"
-                            onChange={(e) => restore(e.target.files[0])}
-                          />
-                        </label>
-                        <a
-                          download="bloom.json"
-                          href={
-                            "data:application/json;charset=utf-8," +
-                            encodeURIComponent(JSON.stringify(data))
-                          }
-                        >
-                          <Download />
-                          Download backup
-                        </a>
-                      </>
-                    )}
-                  </>
-                ) : (
+                {modal === "Settings" && (
+                  <label>
+                    First name
+                    <input
+                      required
+                      pattern=".*\S.*"
+                      maxLength="20"
+                      name="name"
+                      defaultValue={name}
+                    />
+                  </label>
+                )}
+                <label>
+                  Application goal for the last 7 days
+                  <input
+                    name="goal"
+                    type="number"
+                    required
+                    min="1"
+                    max="500"
+                    defaultValue={goal}
+                  />
+                </label>
+                {modal === "Settings" && (
                   <>
                     <label>
-                      Company
+                      Restore backup
                       <input
-                        name="company"
-                        pattern=".*\S.*"
-                        required
-                        defaultValue={draft.company}
+                        type="file"
+                        accept=".json"
+                        onChange={(e) => restore(e.target.files[0])}
                       />
                     </label>
-                    <label>
-                      Position
-                      <input
-                        name="role"
-                        required
-                        pattern=".*\S.*"
-                        defaultValue={draft.role}
-                      />
-                    </label>
-                    <div className="pair">
-                      <label>
-                        Status
-                        <select name="status" defaultValue={draft.status}>
-                          {stages.map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Applied / saved date
-                        <input
-                          name="day"
-                          required
-                          type="date"
-                          max={today}
-                          defaultValue={draft.day}
-                        />
-                      </label>
-                    </div>
-                    <label>
-                      Job link
-                      <input
-                        name="url"
-                        type="url"
-                        pattern="https?://.+"
-                        placeholder="https://"
-                        defaultValue={draft.url}
-                      />
-                    </label>
-                    <div className="pair">
-                      <label>
-                        Remind me to
-                        <input
-                          name="action"
-                          maxLength="60"
-                          placeholder="Follow up"
-                          defaultValue={draft.action}
-                        />
-                      </label>
-                      <label>
-                        On
-                        <input
-                          name="next"
-                          type="date"
-                          defaultValue={draft.next}
-                        />
-                      </label>
-                    </div>
-                    {modal === "Add application" && draft.next === date(7) && (
-                      <small>
-                        Set to one week from now. Clear the date if you don’t
-                        want a reminder.
-                      </small>
-                    )}
-                    <label>
-                      Notes
-                      <textarea name="notes" defaultValue={draft.notes} />
-                    </label>
-                    {draft.url && (
-                      <a href={draft.url} target="_blank" rel="noreferrer">
-                        Open job posting
-                      </a>
-                    )}
+                    <a
+                      download="bloom.json"
+                      href={
+                        "data:application/json;charset=utf-8," +
+                        encodeURIComponent(JSON.stringify(data))
+                      }
+                    >
+                      <Download />
+                      Download backup
+                    </a>
                   </>
                 )}
                 <div className="actions">
-                  {modal === "Edit application" && (
-                    <button
-                      type="button"
-                      aria-label="Delete"
-                      onClick={() => open("Delete application?")}
-                    >
-                      <Trash2 />
-                    </button>
-                  )}
                   <button type="button" onClick={() => open("")}>
                     Cancel
                   </button>
-                  <button className="primary">
-                    {modal === "Add application" ? modal : "Save changes"}
-                  </button>
+                  <button className="primary">Save changes</button>
                 </div>
               </form>
             </>

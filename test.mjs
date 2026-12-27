@@ -128,7 +128,7 @@ try {
       await click("Remove x.txt");
       await click("Save details");
       const j = (await jobs())[0];
-      assert.equal(j.ivWhere, "https://zoom.us/j/123");
+      assert.equal(j.rounds[0].ivWhere, "https://zoom.us/j/123");
       assert.deepEqual(j.links, [
         { name: "Site", url: "https://acme.com/careers" },
       ]);
@@ -217,7 +217,7 @@ try {
       await click("Set a follow-up");
       assert.match(
         await p.locator("dialog textarea").inputValue(),
-        /Thank you for speaking with me/,
+        /Thank you for the interview on/,
       );
       await p.keyboard.press("Escape");
       await p.locator(".thanks").click();
@@ -276,7 +276,7 @@ try {
       await click("Send a thank-you");
       assert.match(
         await p.locator("dialog textarea").inputValue(),
-        /Thank you for speaking with me on/,
+        /Thank you for the interview on/,
       );
       await click("Mark as done");
       assert.equal(await p.locator(".thanks").count(), 0);
@@ -323,7 +323,7 @@ try {
 
       // add an interview for a company that was never applied to
       await click("Add interview");
-      assert.equal(await p.getByLabel("Application").count(), 0); // Acme is on the page
+      await click("Another company");
       await p.locator("form .primary").click(); // company is required
       assert.equal(await p.locator("dialog").count(), 1);
       await p.getByLabel("Company", { exact: true }).fill("Beta");
@@ -334,7 +334,7 @@ try {
       assert.equal(await p.locator(".iv").count(), 2);
       const beta = (await jobs()).find((x) => x.company === "Beta");
       assert.deepEqual(
-        [beta.status, beta.day, beta.ivDate, beta.links[0].name],
+        [beta.status, beta.day, beta.rounds[0].ivDate, beta.links[0].name],
         ["Interview", day(0), day(40), "beta.com"],
       );
       await nav("Overview");
@@ -368,6 +368,8 @@ try {
       const options = p.getByLabel("Application").locator("option");
       assert.deepEqual((await options.allTextContents()).slice(1), [
         "Gamma · Tester (Applied)",
+        "Beta · Analyst (Interview)",
+        "Acme · Engineer (Interview)",
       ]);
       await p.fill("[name=prep]", "Typed first");
       await click("Another company");
@@ -379,8 +381,12 @@ try {
       await p.locator("form .primary").click();
       const gamma = (await jobs()).find((x) => x.company === "Gamma");
       assert.deepEqual(
-        [gamma.status, gamma.notes, gamma.about, gamma.prep, gamma.ivDate],
-        ["Interview", "Keep me", "Old notes", "Typed first", day(41)],
+        [gamma.status, gamma.notes, gamma.about, gamma.rounds.length],
+        ["Interview", "Keep me", "Old notes", 1],
+      );
+      assert.deepEqual(
+        [gamma.rounds[0].prep, gamma.rounds[0].ivDate],
+        ["Typed first", day(41)],
       );
       assert.deepEqual(
         gamma.links.map((l) => l.url),

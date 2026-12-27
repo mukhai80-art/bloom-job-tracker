@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 // Files are kept in this browser first. When signed in they are also copied to
 // bloom/{uid}/files in pieces, because one Firestore record holds under 1 MB.
 const PART = 700000;
-export const MAX_FILE = 5000000;
+const MAX_FILE = 5000000;
 const inline = /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/plain)$/;
 
 function local(mode, run) {
@@ -29,12 +29,52 @@ const read = (id) => local("readonly", (s) => s.get(id));
 const write = (id, value) => local("readwrite", (s) => s.put(value, id));
 const erase = (id) => local("readwrite", (s) => s.delete(id));
 
-export async function keepFile(file) {
+async function keepFile(file) {
   const id = crypto.randomUUID();
   await write(id, { bytes: await file.arrayBuffer(), sent: "" });
   return { id, name: file.name, size: file.size, type: file.type };
 }
-export const forgetFile = (id) => erase(id).catch(() => {});
+const forgetFile = (id) => erase(id).catch(() => {});
+export const fileProblem = (file) =>
+  file.size > MAX_FILE
+    ? file.name + " is over 5 MB."
+    : file.size
+      ? ""
+      : file.name + " is empty.";
+// Every file the jobs use, once each: one resume can belong to several jobs
+export const filesOf = (jobs) => [
+  ...new Map(
+    jobs
+      .flatMap((j) => [...(j.files || []), ...(j.cv ? [j.cv] : [])])
+      .map((f) => [f.id, f]),
+  ).values(),
+];
+// Files picked in a form but never saved are not left behind in the browser
+export function useFresh() {
+  const ids = useRef([]),
+    open = useRef(true);
+  useEffect(
+    () => () => {
+      open.current = false;
+      ids.current.forEach(forgetFile);
+    },
+    [],
+  );
+  return {
+    async add(file) {
+      const item = await keepFile(file);
+      if (open.current) ids.current.push(item.id);
+      else forgetFile(item.id);
+      return item;
+    },
+    keep(list) {
+      ids.current
+        .filter((id) => !list.some((f) => f.id === id))
+        .forEach(forgetFile);
+      ids.current = [];
+    },
+  };
+}
 
 const parts = ({ user, F, db }, file) =>
   Array.from({ length: Math.ceil(file.size / PART) }, (_, i) =>
@@ -69,7 +109,7 @@ export function useFiles(cloud, jobs) {
   const refused = useRef(false);
   const mark = (id, value) =>
     set((s) => (s[id] === value ? s : { ...s, [id]: value }));
-  const files = jobs.flatMap((j) => j.files || []);
+  const files = filesOf(jobs);
   const list = files.map((f) => f.id).join();
   useEffect(() => {
     const again = () => nudge((n) => n + 1);

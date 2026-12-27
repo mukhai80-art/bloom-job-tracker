@@ -1,6 +1,6 @@
 # Bloom
 
-A job application tracker with a rolling seven-day goal, search, status filters, follow-up reminders, an Interviews page and a calendar.
+A job application tracker with a rolling seven-day goal, search, a table and a board, follow-up reminders and messages, an Interviews page with rounds, and a calendar.
 
 ## Enable hosting and sync
 
@@ -13,12 +13,18 @@ A job application tracker with a rolling seven-day goal, search, status filters,
 
 The tracker starts empty. Use Settings to edit your name and goal. Change a status or set a follow-up straight from the table. Applications with the Interview status appear on the Interviews page, where you can keep the date, meeting link, company notes, links and files. Calendar events are in-app only.
 
+- **Job details:** each application can hold a closing date, salary, location, office or remote, and the resume that was sent. Closing dates are in the calendar while the status is Saved or Applied. Changing Saved to Applied sets the date to today.
+- **Contact person:** a name, email and phone per application. The Follow up window opens its message in email (Gmail on computers, the mail app on phones) or WhatsApp. Bloom sends nothing itself. Phone numbers without a country code are taken as Malaysian.
+- **Rounds:** an interview can have several, each with its own date, people, preparation and notes on how it went. Records from before rounds existed count as the first round and are converted when one is edited or added.
+- **No reply:** after 7 quiet days without a reminder, Bloom suggests following up. After two follow-ups, or 45 days, it suggests moving on, which sets the status to Done.
+- **Board:** applications in columns by status. Drag a card, or use its status menu on phones. The choice of table or board is kept per browser.
+
 To transfer guest records or move from the original site, download a JSON backup from Settings there. On the new site, sign in, wait for sync, then choose Restore backup. Restoring replaces the current tracker. Keep exports private.
 
 Bloom uses a named Firebase app and one versioned document at `bloom/{uid}` per Google account, separate from Workspace Hub. Rules restrict access to the matching Google UID and check revision increments. If edits conflict, download a backup and choose which copy to keep in Settings. The upload limit is 950,000 bytes. Attached files (up to 5 MB each) stay in the browser and, once signed in, are copied to `bloom/{uid}/files` in pieces. They are not part of the JSON backup. Local copies remain on this device after sign-out. Clearing browser data removes guest records and unsynced changes. GitHub Pages projects under the same host share a browser origin, so use a trusted browser profile.
 
 ## Development
 
-Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test and node sync-test.mjs. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium. The sync test simulates Firebase. Live sign-in needs the configuration above.
+Use Node 24. Run npm ci and npm run dev. With the server running on port 3000, run npm test (test.mjs and jobs-test.mjs) and node sync-test.mjs. Set CHROME to the Chromium executable if it differs from /usr/bin/chromium. The sync test simulates Firebase. Live sign-in needs the configuration above.
 
 Run npm run build and copy dist/Bloom.html to docs/index.html after changes. Google sign-in and cloud sync load the Firebase SDK from Google's CDN.

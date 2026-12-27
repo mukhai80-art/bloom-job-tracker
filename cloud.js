@@ -9,15 +9,30 @@ const FIREBASE_CONFIG = {
 import { useEffect, useRef, useState } from "react";
 const sdk = "https://www.gstatic.com/firebasejs/13.5.1/firebase-";
 const guestKey = "bloom-v1";
-const interview = [
-  "ivTime",
-  "ivType",
-  "ivWhere",
-  "ivWho",
+const round = ["ivTime", "ivType", "ivWhere", "ivWho", "prep"];
+const words = [
+  "url",
+  "notes",
+  "action",
   "about",
-  "prep",
   "followed",
+  "salary",
+  "place",
+  "mode",
+  "cName",
+  "cEmail",
+  "cPhone",
+  ...round,
 ];
+const texts = (o, keys) =>
+  keys.every((k) => o[k] == null || typeof o[k] === "string");
+const validFile = (f) =>
+  /^[\w-]{1,60}$/.test(f?.id) &&
+  typeof f.name === "string" &&
+  typeof f.type === "string" &&
+  Number.isSafeInteger(f.size) &&
+  f.size > 0 &&
+  f.size <= 5000000;
 export function parseBackup(raw) {
   const d = JSON.parse(raw);
   const validDate = (s) =>
@@ -47,9 +62,21 @@ export function parseBackup(raw) {
           "Saved",
         ].includes(j.status) ||
         (j.ivDate && !validDate(j.ivDate)) ||
-        ["url", "notes", "action", ...interview].some(
-          (k) => j[k] != null && typeof j[k] !== "string",
-        ) ||
+        (j.closing && !validDate(j.closing)) ||
+        !texts(j, words) ||
+        (j.follows != null && !Number.isSafeInteger(j.follows)) ||
+        (j.cv != null && !validFile(j.cv)) ||
+        (j.rounds != null &&
+          !(
+            Array.isArray(j.rounds) &&
+            new Set(j.rounds.map((r) => r?.rid)).size === j.rounds.length &&
+            j.rounds.every(
+              (r) =>
+                typeof r?.rid === "string" &&
+                (!r.ivDate || validDate(r.ivDate)) &&
+                texts(r, ["ivName", "went", ...round]),
+            )
+          )) ||
         (j.url && !/^https?:\/\//i.test(j.url)) ||
         (j.links != null &&
           !(
@@ -62,18 +89,7 @@ export function parseBackup(raw) {
             )
           )) ||
         (j.files != null &&
-          !(
-            Array.isArray(j.files) &&
-            j.files.every(
-              (f) =>
-                /^[\w-]{1,60}$/.test(f?.id) &&
-                typeof f.name === "string" &&
-                typeof f.type === "string" &&
-                Number.isSafeInteger(f.size) &&
-                f.size > 0 &&
-                f.size <= 5000000,
-            )
-          )),
+          !(Array.isArray(j.files) && j.files.every(validFile))),
     )
   )
     throw Error("Invalid Bloom backup");
@@ -254,6 +270,7 @@ export function useTracker({ user, F, db }, initial) {
   }
   return {
     data: record.data,
+    now: () => latest.current.data, // also right in buttons drawn before the last change
     status,
     conflict,
     resolve,

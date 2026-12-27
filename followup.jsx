@@ -1,13 +1,16 @@
 import React, { useState } from "react";
-import { Copy, Check } from "lucide-react";
+import { Check, Copy, Hourglass, Mail, MessageCircle } from "lucide-react";
 import {
+  ahead,
   clock,
   date,
   fmt,
+  followsOf,
   heldOn,
-  interviewOver,
+  noReply,
   relative,
 } from "./shared.jsx";
+import { chatLink, mailLink, onPhone } from "./contact.js";
 
 const soon = [
   ["Tomorrow", 1],
@@ -22,38 +25,36 @@ const after = (j) =>
     ["3 days after", 3],
     ["1 week after", 7],
   ].map(([label, n]) => [label, () => date(n, j.ivDate + "T12:00")]);
-const ahead = (j) =>
-  j.status === "Interview" && !!j.ivDate && !interviewOver(j);
+
+const long = (d) => fmt(d, { month: "long", day: "numeric" });
+// "Sarah Lim, Design Lead" is greeted as Sarah Lim
+const person = (j) =>
+  (j.cName || j.ivWho || "").split(/[,(/]| [-–] /)[0].trim();
 function message(j, name) {
-  const long = (d) => fmt(d, { month: "long", day: "numeric" });
-  const hello = "Hello" + (j.ivWho ? " " + j.ivWho : "") + ",\n\n";
-  const bye = "\n\nThank you,\n" + name;
+  const job = `the ${j.role} position at ${j.company}`,
+    held = heldOn(j);
+  let text = `I applied for ${job} on ${long(j.day)} and would like to check if there is any update. I'm still very interested and happy to share anything else you need.`;
   if (ahead(j))
-    return (
-      hello +
-      `Thank you for inviting me to interview for the ${j.role} position at ${j.company}. I would like to confirm that I will be there on ${long(j.ivDate)}${j.ivTime ? " at " + clock(j.ivTime) : ""}. Please let me know if there is anything I should prepare.` +
-      bye
-    );
-  if (interviewOver(j))
-    return (
-      hello +
-      `Thank you for speaking with me on ${long(heldOn(j))} about the ${j.role} position at ${j.company}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?` +
-      bye
-    );
-  if (j.direct)
-    return (
-      hello +
-      `Thank you for contacting me about the ${j.role} position at ${j.company}. I'm very interested and would like to check if there is any update on the interview.` +
-      bye
-    );
-  return (
-    hello +
-    `I applied for the ${j.role} position at ${j.company} on ${long(j.day)} and would like to check if there is any update. I'm still very interested and happy to share anything else you need.` +
-    bye
-  );
+    text = `Thank you for inviting me to interview for ${job}. I would like to confirm that I will be there on ${long(j.ivDate)}${j.ivTime ? " at " + clock(j.ivTime) : ""}. Please let me know if there is anything I should prepare.`;
+  else if (held && j.followed >= held)
+    text = `Thank you again for the interview on ${long(held)} for ${job}. I would like to check if there is any update on the next step. I'm still very interested and happy to share anything else you need.`;
+  else if (held)
+    text = `Thank you for the interview on ${long(held)} for ${job}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?`;
+  else if (j.direct)
+    text = `Thank you for contacting me about ${job}. I'm very interested and would like to check if there is any update on the interview.`;
+  else if (j.followed && j.status === "Applied")
+    text = `I applied for ${job} on ${long(j.day)} and wrote to you on ${long(j.followed)}. I would like to check again if there is any update. I'm still very interested and happy to share anything else you need.`;
+  return `Hello${person(j) && " " + person(j)},\n\n${text}\n\nThank you,\n${name}`;
+}
+function subject(j) {
+  if (ahead(j)) return `Interview for ${j.role} on ${long(j.ivDate)}`;
+  if (heldOn(j)) return `Thank you for the interview – ${j.role}`;
+  return j.direct
+    ? `${j.role} position at ${j.company}`
+    : `My application for ${j.role}`;
 }
 
-export function FollowUp({ job, name, save, done }) {
+export function FollowUp({ job, name, save, done, moveOn, addContact }) {
   const choices = ahead(job) ? after(job) : soon;
   const [day, setDay] = useState(
     job.next || (ahead(job) ? choices[0][1]() : date(7)),
@@ -61,6 +62,10 @@ export function FollowUp({ job, name, save, done }) {
   const [action, setAction] = useState(job.action || "");
   const [text, setText] = useState(() => message(job, name));
   const [copied, setCopied] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const quiet = noReply(job),
+    times = followsOf(job);
+  const contact = [job.cName, job.cEmail, job.cPhone].filter(Boolean);
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -94,6 +99,24 @@ export function FollowUp({ job, name, save, done }) {
             " · Last followed up " + relative(job.followed).toLowerCase()}
         </small>
       </p>
+      {quiet?.due && (
+        <div className="tip">
+          <Hourglass />
+          <span>
+            <b>{quiet.text}</b>
+            <small>
+              {quiet.moveOn
+                ? (times
+                    ? `You followed up ${times > 1 ? times + " times" : "once"}. `
+                    : "") + "Try once more, or move on to other jobs."
+                : "Send the message below, or move on to other jobs."}
+            </small>
+          </span>
+          <button type="button" onClick={moveOn}>
+            Move on
+          </button>
+        </div>
+      )}
       <div className="chips" role="group" aria-label="Remind me">
         {choices.map(([label, on]) => (
           <button
@@ -127,18 +150,55 @@ export function FollowUp({ job, name, save, done }) {
         </label>
       </div>
       {job.status !== "Saved" && (
-        <label>
-          Message you can send
-          <textarea
-            rows="10"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button type="button" className="link" onClick={copy}>
-            {copied ? <Check /> : <Copy />}
-            {copied ? "Copied" : "Copy message"}
-          </button>
-        </label>
+        <>
+          <label>
+            Message you can send
+            <textarea
+              className="grow"
+              rows="10"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          <div className="send">
+            <a
+              href={mailLink(job.cEmail, subject(job), text)}
+              target={onPhone() ? undefined : "_blank"}
+              rel="noreferrer"
+              onClick={() => setOpened(true)}
+            >
+              <Mail />
+              Email
+            </a>
+            <a
+              href={chatLink(job.cPhone, text)}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setOpened(true)}
+            >
+              <MessageCircle />
+              WhatsApp
+            </a>
+            <button type="button" onClick={copy}>
+              {copied ? <Check /> : <Copy />}
+              {copied ? "Copied" : "Copy message"}
+            </button>
+            <small role="status">
+              {opened ? (
+                "Once you have sent it, choose Mark as done."
+              ) : contact.length ? (
+                "To " + contact.join(" · ")
+              ) : (
+                <>
+                  You choose who gets it.{" "}
+                  <button type="button" className="link" onClick={addContact}>
+                    Save a contact person
+                  </button>
+                </>
+              )}
+            </small>
+          </div>
+        </>
       )}
       <div className="actions">
         {job.next && (

@@ -95,6 +95,7 @@ export function Calendar({ events, pick, add }) {
         <div className="legend">
           <span className="InterviewChip">Interview</span>
           <span className="FollowChip">Follow up</span>
+          <span className="ClosingChip">Closing date</span>
           <span className="late">Late</span>
         </div>
       </section>

@@ -158,6 +158,38 @@ try {
   await click("Save details");
   for (let i = 0; i < 40 && cloud.size; i++) await p.waitForTimeout(50);
   assert.equal(cloud.size, 0);
+
+  // the resume of an application is copied too, and opens on the other device
+  await nav(p, "Applications");
+  await p.locator(".name").click();
+  await p.getByText("Job details").click();
+  await p
+    .getByLabel("Add resume")
+    .setInputFiles({ name: "me.bin", mimeType: "", buffer: bytes });
+  await p.getByRole("button", { name: "Remove me.bin" }).waitFor();
+  await p.locator("form .primary").click();
+  for (let i = 0; i < 40 && cloud.size < 3; i++) await p.waitForTimeout(50);
+  assert.equal(cloud.size, 3);
+  await p.getByText("Synced with Firebase").waitFor();
+  await q.evaluate(
+    (d) => {
+      window.doc = d;
+      window.snapshot();
+    },
+    await p.evaluate(() => window.doc),
+  );
+  await nav(q, "Applications");
+  await q.locator(".name").click();
+  const [resume] = await Promise.all([
+    q.waitForEvent("download"),
+    q.getByRole("button", { name: "me.bin", exact: true }).click(),
+  ]);
+  assert(readFileSync(await resume.path()).equals(bytes));
+  // taken off there, it leaves the account
+  await q.getByRole("button", { name: "Remove me.bin" }).click();
+  await q.locator("form .primary").click();
+  for (let i = 0; i < 40 && cloud.size; i++) await q.waitForTimeout(50);
+  assert.equal(cloud.size, 0);
   console.log("Simulated sync passed");
 } finally {
   await browser.close();
