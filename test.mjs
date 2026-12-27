@@ -187,6 +187,81 @@ try {
       await click("Cancel");
       await storedIs(1);
 
+      // add an interview for a company that was never applied to
+      await click("Add interview");
+      assert.equal(await p.getByLabel("Application").count(), 0); // Acme is on the page
+      await p.locator("form .primary").click(); // company is required
+      assert.equal(await p.locator("dialog").count(), 1);
+      await p.getByLabel("Company", { exact: true }).fill("Beta");
+      await p.getByLabel("Position").fill("Analyst");
+      await p.fill("[name=ivDate]", day(40));
+      await p.getByLabel("Link address").fill("beta.com");
+      await p.locator("form .primary").click();
+      assert.equal(await p.locator(".iv").count(), 2);
+      const beta = (await jobs()).find((x) => x.company === "Beta");
+      assert.deepEqual(
+        [beta.status, beta.day, beta.ivDate, beta.links[0].name],
+        ["Interview", day(0), day(40), "beta.com"],
+      );
+      await nav("Overview");
+      assert.deepEqual(await p.locator(".stats b").allTextContents(), [
+        "1",
+        "0",
+        "2",
+        "0",
+      ]);
+      assert.match(await p.textContent(".progress"), /1 of 8/);
+
+      // add an interview for an earlier application, keeping what it had
+      await click("Add application");
+      await p.fill("[name=company]", "Gamma");
+      await p.fill("[name=role]", "Tester");
+      await p.fill("[name=notes]", "Keep me");
+      await p.locator("form .primary").click();
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("bloom-v1"));
+        const g = d.jobs.find((x) => x.company === "Gamma");
+        g.about = "Old notes";
+        g.links = [{ name: "Old", url: "https://old.com/" }];
+        localStorage.setItem("bloom-v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await nav("Interviews");
+      await click("Add interview");
+      await fits();
+      await p.locator("form .primary").click(); // nothing chosen yet
+      assert.equal(await p.locator("dialog").count(), 1);
+      const options = p.getByLabel("Application").locator("option");
+      assert.deepEqual((await options.allTextContents()).slice(1), [
+        "Gamma · Tester (Applied)",
+      ]);
+      await p.fill("[name=prep]", "Typed first");
+      await click("Another company");
+      await click("From my applications");
+      await p.getByLabel("Application").selectOption({ index: 1 });
+      await p.fill("[name=ivTime]", "09:00");
+      await p.fill("[name=ivDate]", day(41));
+      await p.getByLabel("Link address").fill("new.com");
+      await p.locator("form .primary").click();
+      const gamma = (await jobs()).find((x) => x.company === "Gamma");
+      assert.deepEqual(
+        [gamma.status, gamma.notes, gamma.about, gamma.prep, gamma.ivDate],
+        ["Interview", "Keep me", "Old notes", "Typed first", day(41)],
+      );
+      assert.deepEqual(
+        gamma.links.map((l) => l.url),
+        ["https://old.com/", "https://new.com/"],
+      );
+      assert.equal(gamma.next, day(7));
+      assert.equal((await jobs()).length, 3);
+      for (const name of ["Beta", "Gamma"]) {
+        await nav("Applications");
+        await p.getByRole("button", { name, exact: false }).first().click();
+        await click("Delete");
+        await click("Confirm");
+      }
+      assert.equal((await jobs()).length, 1);
+
       // calendar
       await nav("Calendar");
       await fits();

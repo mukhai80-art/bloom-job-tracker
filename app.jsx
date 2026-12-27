@@ -28,6 +28,7 @@ import {
   date,
   eventsOf,
   fmt,
+  isInterview,
   stages,
 } from "./shared.jsx";
 import { Calendar } from "./calendar.jsx";
@@ -88,7 +89,8 @@ function Tracker({ cloud }) {
     hide.current = setTimeout(() => say(null), 8000);
   }
   const today = date(),
-    applied = jobs.filter((j) => j.status !== "Saved"),
+    submitted = (j) => j.status !== "Saved" && !j.direct, // direct: the company came without an application
+    applied = jobs.filter(submitted),
     week = applied.filter((j) => j.day >= date(-6) && j.day <= today).length,
     percent = Math.round((100 * week) / goal);
   const titles = ["Overview", "Applications", "Interviews", "Calendar"];
@@ -98,7 +100,7 @@ function Tracker({ cloud }) {
         !page ||
         ((filter === "All statuses" ||
           filter === j.status ||
-          (filter === "Submitted" && j.status !== "Saved")) &&
+          (filter === "Submitted" && submitted(j))) &&
           (j.company + " " + j.role)
             .toLowerCase()
             .includes(query.trim().toLowerCase())),
@@ -126,6 +128,36 @@ function Tracker({ cloud }) {
         show("Interview details", { ...j, status }),
       );
     else say(null);
+  }
+  // For an earlier application, or for a company that isn't on the list yet
+  function addInterview(details, target) {
+    const j = jobs.find((x) => x.id === target.id);
+    if (!j)
+      return save({
+        jobs: [
+          {
+            ...target,
+            ...details,
+            id: Date.now(),
+            status: "Interview",
+            day: today,
+            direct: true,
+          },
+          ...jobs,
+        ],
+      });
+    const change = {
+      // blank boxes don't wipe what was already saved
+      ...Object.fromEntries(Object.entries(details).filter(([, v]) => v)),
+      status: "Interview",
+      links: [...(j.links || []), ...details.links],
+      files: [...(j.files || []), ...details.files],
+    };
+    if (isInterview(j)) {
+      change.ivDate ||= j.next;
+      change.next = change.action = "";
+    }
+    return update(j.id, change);
   }
   function followed(j) {
     const done = { followed: today, next: "", action: "" };
@@ -182,7 +214,7 @@ function Tracker({ cloud }) {
   const add = (
     <button
       className="primary"
-      onClick={() => job(page === 2 ? { status: "Interview", next: "" } : {})}
+      onClick={() => (page === 2 ? show("Add interview", {}) : job())}
     >
       <Plus size={19} />
       {page === 2 ? "Add interview" : "Add application"}
@@ -500,6 +532,14 @@ function Tracker({ cloud }) {
               save={(change) => update(draft.id, change)}
               close={() => open("")}
             />
+          ) : modal === "Add interview" ? (
+            <InterviewForm
+              job={draft}
+              jobs={jobs}
+              files={files}
+              save={addInterview}
+              close={() => open("")}
+            />
           ) : modal === "Follow up" ? (
             <FollowUp
               job={draft}
@@ -680,7 +720,7 @@ function Tracker({ cloud }) {
                         />
                       </label>
                     </div>
-                    {modal === "Add application" && (
+                    {modal === "Add application" && draft.next === date(7) && (
                       <small>
                         Set to one week from now. Clear the date if you don’t
                         want a reminder.

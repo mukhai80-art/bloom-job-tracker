@@ -18,6 +18,12 @@ function message(j, name) {
       `Thank you for speaking with me on ${long(j.ivDate)} about the ${j.role} position at ${j.company}. I enjoyed learning more about the team and I'm still very interested. Is there any update on the next step?` +
       bye
     );
+  if (j.direct)
+    return (
+      hello +
+      `Thank you for contacting me about the ${j.role} position at ${j.company}. I'm very interested and would like to check if there is any update on the interview.` +
+      bye
+    );
   return (
     hello +
     `I applied for the ${j.role} position at ${j.company} on ${long(j.day)} and would like to check if there is any update. I'm still very interested and happy to share anything else you need.` +
@@ -49,7 +55,11 @@ export function FollowUp({ job, name, save, done }) {
       <p className="lead">
         <b>{job.company}</b> · {job.role}
         <small>
-          {job.status === "Saved" ? "Saved " : "Applied "}
+          {job.direct
+            ? "Added "
+            : job.status === "Saved"
+              ? "Saved "
+              : "Applied "}
           {relative(job.day).toLowerCase()}
           {job.followed &&
             " · Last followed up " + relative(job.followed).toLowerCase()}

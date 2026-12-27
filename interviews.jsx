@@ -141,9 +141,7 @@ function Card({ job, edit, change, files }) {
 export function Interviews({ jobs, edit, change, files }) {
   const today = date();
   const at = (j) => (j.ivDate || "") + (j.ivTime || "");
-  const all = jobs
-    .filter((j) => j.status === "Interview" || j.ivDate)
-    .sort((a, b) => at(a).localeCompare(at(b)));
+  const all = jobs.filter(onPage).sort((a, b) => at(a).localeCompare(at(b)));
   const over = (j) => (j.ivDate && j.ivDate < today) || j.status === "Rejected";
   const groups = [
     [
@@ -160,8 +158,9 @@ export function Interviews({ jobs, edit, change, files }) {
       <section>
         <h2>No interviews yet</h2>
         <p>
-          When a company wants to interview you, change its status to Interview.
-          It will show up here, ready for the date, link, notes and files.
+          Choose Add interview when a company wants to meet you, or change an
+          application’s status to Interview. Its date, link, notes and files are
+          kept here.
         </p>
       </section>
     );
@@ -188,7 +187,64 @@ export function Interviews({ jobs, edit, change, files }) {
   );
 }
 
-export function InterviewForm({ job, save, close, files }) {
+// Choose an earlier application, or type a company that isn't on the list
+function Target({ choices, hidden }) {
+  const [fresh, setFresh] = useState(!choices.length);
+  return (
+    <>
+      {!!choices.length && (
+        <div className="chips" role="group" aria-label="Interview for">
+          {["From my applications", "Another company"].map((label, i) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={fresh === !!i}
+              className={fresh === !!i ? "active" : ""}
+              onClick={() => setFresh(!!i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {fresh ? (
+        <div className="pair">
+          <label>
+            Company
+            <input name="company" required pattern=".*\S.*" maxLength="120" />
+          </label>
+          <label>
+            Position
+            <input name="role" required pattern=".*\S.*" maxLength="120" />
+          </label>
+        </div>
+      ) : (
+        <label>
+          Application
+          <select name="target" required defaultValue="">
+            <option value="" disabled>
+              Choose an application
+            </option>
+            {choices.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.company} · {j.role} ({j.status})
+              </option>
+            ))}
+          </select>
+          {hidden && (
+            <small>
+              Companies already on this page aren’t listed. Use Edit details on
+              their card.
+            </small>
+          )}
+        </label>
+      )}
+    </>
+  );
+}
+
+const onPage = (j) => j.status === "Interview" || !!j.ivDate;
+export function InterviewForm({ job, jobs, save, close, files }) {
   const [links, setLinks] = useState(
     job.links?.length ? job.links : [{ name: "", url: "" }],
   );
@@ -242,7 +298,7 @@ export function InterviewForm({ job, save, close, files }) {
         "Check this link: " + (wrong.url || wrong.name + " has no address"),
       );
     const where = v.ivWhere.trim();
-    const ok = save({
+    const details = {
       ivDate: v.ivDate,
       ivTime: v.ivTime,
       ivType: v.ivType,
@@ -260,8 +316,11 @@ export function InterviewForm({ job, save, close, files }) {
       files: kept,
       // an older "Interview" calendar entry becomes this date
       ...(isInterview(job) && { next: "", action: "" }),
-    });
-    if (!ok) return;
+    };
+    const target = v.target
+      ? { id: Number(v.target) }
+      : { company: v.company?.trim(), role: v.role?.trim() };
+    if (!save(details, target)) return;
     saved.current = true;
     const ids = kept.map((f) => f.id);
     fresh.current.filter((id) => !ids.includes(id)).forEach(forgetFile);
@@ -269,9 +328,18 @@ export function InterviewForm({ job, save, close, files }) {
   }
   return (
     <form onSubmit={submit}>
-      <p className="lead">
-        <b>{job.company}</b> · {job.role}
-      </p>
+      {jobs ? (
+        <Target
+          choices={jobs
+            .filter((j) => !onPage(j))
+            .sort((a, b) => b.day.localeCompare(a.day))}
+          hidden={jobs.some(onPage)}
+        />
+      ) : (
+        <p className="lead">
+          <b>{job.company}</b> · {job.role}
+        </p>
+      )}
       <div className="pair">
         <label>
           Date
@@ -404,7 +472,7 @@ export function InterviewForm({ job, save, close, files }) {
           Cancel
         </button>
         <button className="primary" disabled={adding}>
-          Save details
+          {jobs ? "Add interview" : "Save details"}
         </button>
       </div>
     </form>
