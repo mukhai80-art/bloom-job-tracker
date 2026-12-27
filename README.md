@@ -11,7 +11,7 @@ A job application tracker with a rolling seven-day goal, search, a table and a b
 
 ## Data and privacy
 
-The tracker starts empty. Use Settings to edit your name and goal. Change a status or set a follow-up straight from the table. Applications with the Interview status appear on the Interviews page, where you can keep the date, meeting link, company notes, links and files. Calendar events are in-app only.
+The tracker starts empty. Use Settings to edit your name and goal. Choosing an application opens its details to read, with a button to edit it. Change a status or set a follow-up straight from the table. Applications with the Interview status appear on the Interviews page, where you can keep the date, meeting link, company notes, links and files. Calendar events are in-app only.
 
 - **Job details:** each application can hold a closing date, salary, location, office or remote, and the resume that was sent. Closing dates are in the calendar while the status is Saved or Applied. Changing Saved to Applied sets the date to today.
 - **Contact person:** a name, email and phone per application. The Follow up window opens its message in email (Gmail on computers, the mail app on phones) or WhatsApp. Bloom sends nothing itself. Phone numbers without a country code are taken as Malaysian.

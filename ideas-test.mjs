@@ -86,6 +86,104 @@ async function start(width, jobs, options) {
   };
 }
 
+// Choosing an application shows it to read. Only Edit opens the form
+async function reading(width) {
+  const { p, click, button, nav, raw, get, fits, end } = await start(width, [
+    job(1, "Acme", {
+      status: "Interview",
+      stars: 4,
+      url: "https://acme.com/job",
+      closing: day(3),
+      salary: "RM 3,500",
+      place: "Miri",
+      mode: "Hybrid",
+      benefits: "Medical\n18 days",
+      travel: "30 minutes",
+      cv: { id: "f1", name: "cv.pdf", type: "application/pdf", size: 10 },
+      cName: "Aina",
+      cEmail: "aina@acme.com",
+      cPhone: "012-345 6789",
+      todo: [
+        { text: "Update resume", done: true },
+        { text: "Plan <b>trip</b>", done: false },
+      ],
+      notes: "Met at fair\n".repeat(30) + "The end",
+      next: day(2),
+      action: "Call back",
+      followed: day(-1),
+      ivDate: day(5),
+      ivTime: "14:30",
+      ivWho: "Sarah",
+    }),
+    job(2, "Bare"),
+  ]);
+  const before = await raw();
+  const box = p.locator("dialog");
+  const open = async (at) => {
+    await at.click();
+    assert.equal(await box.locator("h2").textContent(), "Application details");
+    assert.equal(await box.locator("input, select, textarea").count(), 0);
+    await fits();
+  };
+  await open(p.locator(".row .name", { hasText: "Acme" }));
+  const text = await box.textContent();
+  for (const t of [
+    "Acme",
+    "Clerk",
+    "Interview",
+    "Applied ",
+    "Closing date ",
+    "RM\u00a03,500",
+    "Miri",
+    "Hybrid",
+    "18 days",
+    "30 minutes",
+    "cv.pdf",
+    "Job posting",
+    "Aina",
+    "aina@acme.com",
+    "012-345 6789",
+    "2:30 PM",
+    "Plan <b>trip</b>",
+    "The end",
+    "Call back",
+    "Last followed up yesterday",
+  ])
+    assert(text.includes(t), t);
+  assert.equal(await box.getByRole("img", { name: "4 of 5 stars" }).count(), 1);
+  await click("View interview");
+  assert.match(await box.textContent(), /Interview details.*Sarah/s);
+  await p.keyboard.press("Escape");
+  await nav("Applications");
+  await open(p.locator(".row .name", { hasText: "Acme" }));
+  await click("Open checklist");
+  await p.getByLabel("New step").waitFor();
+  await p.keyboard.press("Escape");
+  await click("Board");
+  await open(p.locator(".card .name", { hasText: "Bare" }));
+  assert(!/undefined|null|NaN/.test(await box.textContent()));
+  await box.locator(".primary").click();
+  assert.equal(await box.count(), 0);
+  await click("Compare");
+  await open(p.locator(".compare .name", { hasText: "Acme" }));
+  await p.keyboard.press("Escape");
+  await click("Table");
+  assert.equal(await raw(), before);
+
+  // the form starts at its top, also after a long page of details
+  await open(p.locator(".row .name", { hasText: "Acme" }));
+  await click("Edit");
+  assert.equal(await box.locator("h2").textContent(), "Edit application");
+  assert.equal(await box.evaluate((e) => e.scrollTop), 0);
+  await p.fill("[name=role]", "Manager");
+  await click("Save changes");
+  assert.equal((await get("Acme")).role, "Manager");
+  await open(p.locator(".row .name", { hasText: "Acme" }));
+  assert.match(await box.textContent(), /Manager/);
+  assert.equal(await button("Edit").count(), 1);
+  await end();
+}
+
 async function starsAndSteps(width) {
   const { p, click, button, nav, get, fits, end } = await start(width, [
     job(1, "Acme"),
@@ -122,6 +220,7 @@ async function starsAndSteps(width) {
   await click("Table");
   // in the form: only saved with the form
   await p.locator(".row .name", { hasText: "Acme" }).click();
+  await click("Edit");
   await button("4 stars", p.locator("dialog")).click();
   assert(!("stars" in (await get("Acme"))));
   await click("Save changes");
@@ -159,6 +258,7 @@ async function starsAndSteps(width) {
   assert.match(await button("Checklist for Acme").textContent(), /1 of 5 done/);
   // editing the application keeps the checklist
   await p.locator(".row .name", { hasText: "Acme" }).click();
+  await click("Edit");
   await click("Save changes");
   assert.equal((await get("Acme")).todo.length, 5);
   await p.getByLabel("Status for Acme").selectOption("Interview");
@@ -328,6 +428,7 @@ async function bunny(width) {
   assert.equal(await cheer.count(), 0);
   await nav("Applications");
   await p.locator(".row .name", { hasText: "Acme" }).click();
+  await click("Edit");
   await p.locator("dialog [name=status]").selectOption("Offer");
   await click("Save changes");
   assert.equal(await cheer.count(), 1);
@@ -394,7 +495,7 @@ async function backup(width) {
 }
 
 try {
-  for (const part of [starsAndSteps, progress, compare, bunny, backup])
+  for (const part of [reading, starsAndSteps, progress, compare, bunny, backup])
     await Promise.all(
       [1360, 390].map((width) =>
         part(width).then(() => console.log(width, part.name, "passed")),

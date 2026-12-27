@@ -2050,3 +2050,55 @@ label small {
     top: 5px;
   }
 }
+/* Reading an application */
+span.stars[role="img"] {
+  gap: 4px;
+  margin: 0;
+  color: #c9c5cf;
+}
+.stars svg.on {
+  color: #f0a01f;
+  fill: #ffc653;
+}
+.steps-read {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.steps-read li {
+  display: flex;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.steps-read svg {
+  color: #9d9cab;
+}
+.steps-read .done {
+  color: var(--muted);
+}
+.steps-read .done svg {
+  color: #16805a;
+}
+/* Edit and Close stay in sight on a long page of details */
+.view {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.view .actions {
+  position: sticky;
+  bottom: -26px;
+  margin: 0 -26px -26px;
+  padding: 14px 26px 22px;
+  background: white;
+  border-top: 1px solid #f0eeef;
+}
+@media (max-width: 670px) {
+  .view .actions {
+    bottom: -18px;
+    margin: 0 -18px -18px;
+    padding: 12px 18px 16px;
+  }
+}

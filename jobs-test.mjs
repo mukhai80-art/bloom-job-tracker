@@ -144,6 +144,7 @@ async function older(width) {
   // opening the application doesn't slip in a reminder it never had
   await nav("Applications");
   await p.locator(".name").click();
+  await click("Edit");
   assert.equal(await p.inputValue("[name=next]"), "");
   await p.keyboard.press("Escape");
   assert.equal(await raw(), before);
@@ -236,6 +237,7 @@ async function details(width) {
   await nav("Calendar");
   if (day(2).slice(0, 7) !== day(0).slice(0, 7)) await click("Next month");
   await p.locator(".ClosingEvent").click();
+  await click("Edit");
   assert.equal(await p.inputValue("[name=closing]"), day(2));
   await p.keyboard.press("Escape");
   await nav("Overview");
@@ -247,6 +249,7 @@ async function details(width) {
   j = await get("Acme");
   assert.deepEqual([j.status, j.day], ["Saved", day(-9)]);
   await p.locator(".name").click();
+  await click("Edit");
   await p.locator("[name=status]").selectOption("Applied");
   assert.equal(await p.inputValue("[name=day]"), day(0));
   await p.fill("[name=day]", day(-1));
@@ -267,12 +270,14 @@ async function details(width) {
   assert.equal((await get("Beta")).cv.id, id);
   await nav("Applications");
   await p.locator(".name", { hasText: "Acme" }).click();
+  await click("Edit");
   await click("Remove resume.txt");
   await p.locator("form .primary").click();
   assert.equal((await get("Acme")).cv, undefined);
   await p.waitForTimeout(200);
   await keeps(p, 1);
   await p.locator(".name", { hasText: "Beta" }).click();
+  await click("Edit");
   const popup = p.waitForEvent("popup");
   await click("resume.txt");
   const tab = await popup;
@@ -625,6 +630,7 @@ async function board(width) {
   await p.getByPlaceholder("Search company or role").fill("gam");
   assert.equal(await p.locator(".card").count(), 1);
   await p.locator(".card .name").click();
+  await click("Edit");
   assert.equal(await p.inputValue("[name=company]"), "Gamma");
   await p.keyboard.press("Escape");
   await p.getByPlaceholder("Search company or role").fill("zzz");

@@ -1,5 +1,5 @@
 import { inAccount, parseBackup, useAccount, useTracker } from "./cloud.js";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
@@ -53,7 +53,12 @@ import { Compare } from "./compare.jsx";
 import { Progress } from "./progress.jsx";
 import { Calendar } from "./calendar.jsx";
 import { FollowUp } from "./followup.jsx";
-import { InterviewForm, Interviews, InterviewView } from "./interviews.jsx";
+import {
+  ApplicationView,
+  InterviewForm,
+  Interviews,
+  InterviewView,
+} from "./interviews.jsx";
 import { filesOf, useFiles } from "./files.js";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
@@ -124,6 +129,11 @@ function Tracker({ cloud }) {
     [cheering, celebrate] = useState(0), // counts, so a second one starts over
     [toast, say] = useState(null);
   const files = useFiles(cloud, data.jobs);
+  // A window that takes the place of a longer one starts at its top
+  useEffect(() => {
+    if (!document.activeElement?.matches("dialog :is(input, textarea, select)"))
+      document.querySelector("dialog")?.scrollTo(0, 0);
+  }, [modal]);
   const board = view === "Board",
     loved = order === "Favourites first";
   const hide = useRef(),
@@ -307,7 +317,7 @@ function Tracker({ cloud }) {
   }
   const pick = (e) =>
     e.kind === "Closing"
-      ? job(e.job)
+      ? details(e.job)
       : show(e.kind === "Interview" ? "Interview details" : "Follow up", e.job);
   const editInterview = (j) => show("Edit interview", j);
   function navigate(i, status = "All statuses") {
@@ -333,6 +343,8 @@ function Tracker({ cloud }) {
     if (out === "Board" || out === "Table")
       prefer("bloom-view", out === "Board" ? "1" : "");
   }
+  // Opens to read. Only its Edit button leads to the form
+  const details = (j) => (j.focus ? job(j) : show("Application details", j));
   function job(j) {
     if (j?.id) show("Edit application", j);
     // A new application comes with a reminder one week later
@@ -488,7 +500,7 @@ function Tracker({ cloud }) {
         const quiet = noReply(j);
         return (
           <div className="row" key={j.id}>
-            <button className="name" onClick={() => job(j)}>
+            <button className="name" onClick={() => details(j)}>
               <Logo company={j.company} />
               {j.company}
             </button>
@@ -518,8 +530,8 @@ function Tracker({ cloud }) {
             <span className="on">{fmt(j.day)}</span>
             <button
               className="open"
-              aria-label={"Edit " + j.company}
-              onClick={() => job(j)}
+              aria-label={"View " + j.company}
+              onClick={() => details(j)}
             >
               <ChevronRight />
             </button>
@@ -754,7 +766,12 @@ function Tracker({ cloud }) {
               />
             )}
             {page === 1 && view === "Compare" && (
-              <Compare jobs={jobs} open={job} change={setStatus} rate={rate} />
+              <Compare
+                jobs={jobs}
+                open={details}
+                change={setStatus}
+                rate={rate}
+              />
             )}
             {page === 1 && board && (
               <>
@@ -762,7 +779,7 @@ function Tracker({ cloud }) {
                 {!found.length && nothing}
                 <Board
                   jobs={found}
-                  open={job}
+                  open={details}
                   change={setStatus}
                   followUp={followUp}
                   rate={rate}
@@ -841,6 +858,15 @@ function Tracker({ cloud }) {
             <Checklist
               job={stored(draft)}
               save={(change) => put(draft.id, change)}
+              close={() => open("")}
+            />
+          ) : modal === "Application details" ? (
+            <ApplicationView
+              job={stored(draft) && current(stored(draft))}
+              files={files}
+              edit={job}
+              interview={(j) => show("Interview details", j)}
+              checklist={checklist}
               close={() => open("")}
             />
           ) : modal === "Interview details" ? (

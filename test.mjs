@@ -321,6 +321,7 @@ try {
       await click("Change follow-up for Delta");
       await p.keyboard.press("Escape");
       await p.locator(".name", { hasText: "Delta" }).click();
+      await click("Edit");
       await click("Delete");
       await click("Confirm");
       await nav("Interviews");
@@ -401,6 +402,7 @@ try {
       for (const name of ["Beta", "Gamma"]) {
         await nav("Applications");
         await p.getByRole("button", { name, exact: false }).first().click();
+        await click("Edit");
         await click("Delete");
         await click("Confirm");
       }
@@ -441,6 +443,7 @@ try {
       // deleting removes its files too
       await nav("Applications");
       await p.locator(".name").click();
+      await click("Edit");
       await click("Delete");
       await click("Confirm");
       await p.getByText("Add your first application").waitFor();

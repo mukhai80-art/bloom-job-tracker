@@ -91,6 +91,7 @@ try {
   // the resume of an application is copied too, and opens on the other device
   await p.nav("Applications");
   await p.locator(".name").click();
+  await p.press("Edit");
   await p.getByText("Job details").click();
   await p
     .getByLabel("Add resume")
@@ -101,6 +102,7 @@ try {
   await p.getByText("Synced with Firebase").waitFor();
   await q.nav("Applications");
   await q.locator(".name").click();
+  await q.press("Edit");
   const [resume] = await Promise.all([
     q.waitForEvent("download"),
     q.getByRole("button", { name: "me.bin", exact: true }).click(),

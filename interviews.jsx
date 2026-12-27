@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import {
   BriefcaseBusiness,
   CalendarDays,
+  CheckCircle2,
+  Circle,
   ExternalLink,
   Eye,
   FileText,
@@ -13,6 +15,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Star,
   Trash2,
   UserRound,
   Video,
@@ -246,8 +249,107 @@ function Contact({ job }) {
   );
 }
 
-export function InterviewView({ job, files, edit, close }) {
+function Planned({ job }) {
   const planned = job.next && !isClosed(job);
+  if (!planned && !job.followed) return null;
+  return (
+    <div className="text">
+      <h3>Follow up</h3>
+      {planned && (
+        <p>
+          {(job.action || "Follow up") + " · " + fmt(job.next)} (
+          {relative(job.next).toLowerCase()})
+        </p>
+      )}
+      {job.followed && (
+        <p>Last followed up {relative(job.followed).toLowerCase()}</p>
+      )}
+    </div>
+  );
+}
+
+// An application to read. Everything is changed with Edit, so nothing changes by accident
+export function ApplicationView({
+  job,
+  files,
+  edit,
+  interview,
+  checklist,
+  close,
+}) {
+  if (!job) return <p>This application was removed.</p>;
+  const todo = job.todo || [];
+  return (
+    <div className="iv view">
+      <div className="heading">
+        <Who job={job} />
+        <span className={"badge " + job.status}>{job.status}</span>
+      </div>
+      {job.stars && (
+        <span
+          className="stars"
+          role="img"
+          aria-label={job.stars + " of 5 stars"}
+        >
+          {[1, 2, 3, 4, 5].map((n) => (
+            <Star key={n} className={n <= job.stars ? "on" : ""} />
+          ))}
+        </span>
+      )}
+      <div className="fact">
+        <CalendarDays />
+        <span>
+          {(job.direct
+            ? "Added "
+            : job.status === "Saved"
+              ? "Saved "
+              : "Applied ") + fmt(job.day)}
+          {job.closing && " · Closing date " + fmt(job.closing)}
+        </span>
+      </div>
+      <Company job={job} files={files} full />
+      {hasInterview(job) && (
+        <div className="round">
+          <Slot job={job} />
+          <button className="link" onClick={() => interview(job)}>
+            <Eye />
+            View interview
+          </button>
+        </div>
+      )}
+      <Contact job={job} />
+      {!!todo.length && (
+        <div className="text">
+          <h3>Checklist</h3>
+          <ul className="steps-read">
+            {todo.map((t, i) => (
+              <li key={i} className={t.done ? "done" : ""}>
+                {t.done ? <CheckCircle2 aria-label="Done" /> : <Circle />}
+                {t.text}
+              </li>
+            ))}
+          </ul>
+          <button className="link" onClick={() => checklist(job)}>
+            Open checklist
+          </button>
+        </div>
+      )}
+      {job.notes?.trim() && <Text title="Notes">{job.notes}</Text>}
+      <Planned job={job} />
+      <div className="actions">
+        <button onClick={() => edit(job)}>
+          <Pencil />
+          Edit
+        </button>
+        <button className="primary" onClick={close}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function InterviewView({ job, files, edit, close }) {
   const others = roundsOf(job)
     .filter((r) => r.rid !== job.rid)
     .map((r) => withRound(job, r));
@@ -276,20 +378,7 @@ export function InterviewView({ job, files, edit, close }) {
       <Company job={job} files={files} full />
       <Contact job={job} />
       {job.notes && <Text title="Notes">{job.notes}</Text>}
-      {(planned || job.followed) && (
-        <div className="text">
-          <h3>Follow up</h3>
-          {planned && (
-            <p>
-              {(job.action || "Follow up") + " · " + fmt(job.next)} (
-              {relative(job.next).toLowerCase()})
-            </p>
-          )}
-          {job.followed && (
-            <p>Last followed up {relative(job.followed).toLowerCase()}</p>
-          )}
-        </div>
-      )}
+      <Planned job={job} />
       {!detailed(job) && !others.length && <p>No other details yet.</p>}
       <div className="actions">
         <button onClick={() => edit(job)}>
